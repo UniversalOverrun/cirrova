@@ -40,6 +40,8 @@ Chaque annonce de version est signée. Cirrova refuse une version dont la signat
   activé sur le bucket).
 - Avertissement quand un fichier est ouvert ou modifié sur un autre PC. C'est un avertissement, pas un blocage :
   le dernier enregistrement gagne.
+- Liste des PC, historique et avertissements marchent entre tous les PC qui ont au moins un bucket en commun, même si
+  l'un montre un seul bucket et l'autre « (tous les buckets) ».
 - Icônes d'état dans l'Explorateur, en option.
 - Les envois interrompus reprennent au prochain démarrage.
 

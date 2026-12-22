@@ -196,6 +196,7 @@ public sealed class TrayContext : ApplicationContext
             var gv = new GestionVerrous(c, suivi);
             gv.Alerte += msg => _ui.Post(_ => Bulle(msg, ToolTipIcon.Warning), null);
             _verrous[c.Id] = gv;
+            _ = PublierJournalAsync(c);   // visible des autres PC tout de suite, sans attendre 5 minutes
             if (!silencieux) Bulle($"« {c.NomAffiche} ({c.Lecteur}) » est disponible dans Ce PC.", ToolTipIcon.Info);
             return true;
         }
@@ -250,8 +251,9 @@ public sealed class TrayContext : ApplicationContext
     private static async Task PublierJournalAsync(Connexion c)
     {
         if (Prerequis.CheminRclone() == null || Identifiants.Lire(c.Cible) == null) return;
-        try { await Journal.PublierAsync(c); } catch { /* réessayé au prochain passage */ }
-        try { await Presence.PublierAsync(c); } catch { }
+        // La fiche d'abord : elle est minuscule, et l'historique peut prendre du temps.
+        try { await Presence.PublierAsync(c); } catch { /* réessayé au prochain passage */ }
+        try { await Journal.PublierAsync(c); } catch { }
     }
 
     /// <summary>Choisit un fichier du lecteur puis montre ses anciennes versions.</summary>

@@ -49,17 +49,14 @@ public sealed class GestionVerrous
     /// <summary>Message à afficher en bulle (conflit possible).</summary>
     public event Action<string>? Alerte;
 
-    public bool Actif => !_c.Tous;
-
     private string DossierLocal => Config.Sous(Path.Combine("verrous", _c.Id));
     private static string Distant(string bucket) => $"cnx:{bucket}/{Montage.DossierInterne}/verrous";
-    private static string NomFiche => NomSur(Environment.MachineName) + ".json";
-    private static string NomSur(string s) => string.Concat(s.Select(ch => char.IsLetterOrDigit(ch) || ch is '-' or '_' ? ch : '_'));
+    private static string NomFiche => Partage.NomSur(Environment.MachineName) + ".json";
 
     /// <summary>Un passage : met à jour la fiche de ce PC si besoin, puis relit celles des autres.</summary>
     public async Task TourAsync(bool verrouActif)
     {
-        if (!Actif || Interlocked.Exchange(ref _enCours, 1) == 1) return;
+        if (Interlocked.Exchange(ref _enCours, 1) == 1) return;
         try
         {
             var utilises = verrouActif ? _suivi.EnUtilisation.Take(MaxFichiers).ToHashSet(StringComparer.Ordinal) : new();
@@ -87,7 +84,10 @@ public sealed class GestionVerrous
     /// <summary>Envoie (ou retire) la fiche de ce PC dans chaque bucket, seulement si elle a changé ou doit être renouvelée.</summary>
     private async Task PublierAsync(DateTime maintenant)
     {
-        foreach (var b in _c.BucketsConnus)
+        // Chaque fichier est signalé dans son propre bucket (début du chemin), quel que soit le mode du lecteur.
+        var utilises = _depuis.Keys.Select(f => f[..Math.Max(f.IndexOf('/'), 0)]).Where(b => b != "").ToHashSet(StringComparer.Ordinal);
+        Partage.Utiliser(_c, utilises);
+        foreach (var b in utilises.Union(_publie.Keys).ToList())
         {
             var lignes = _depuis.Where(kv => kv.Key.StartsWith(b + "/", StringComparison.Ordinal))
                 .OrderBy(kv => kv.Key, StringComparer.Ordinal)
@@ -104,7 +104,7 @@ public sealed class GestionVerrous
             if (deja && p.Signature == signature && maintenant - p.Quand < Renouvellement) continue;
 
             var fiche = new FicheVerrous(Environment.MachineName, Environment.UserName, Presence.SuffixeCle(_c), maintenant, maintenant + Duree, lignes);
-            var temp = Path.Combine(Path.GetTempPath(), $"Cirrova-verrous-{_c.Id}-{NomSur(b)}.json");
+            var temp = Path.Combine(Path.GetTempPath(), $"Cirrova-verrous-{_c.Id}-{Partage.NomSur(b)}.json");
             await File.WriteAllTextAsync(temp, JsonSerializer.Serialize(fiche));
             try
             {
@@ -129,13 +129,16 @@ public sealed class GestionVerrous
     private async Task LireAutresAsync()
     {
         var liste = new List<Verrou>();
-        foreach (var b in _c.BucketsConnus)
+        foreach (var b in await Partage.BucketsAsync(_c))
         {
-            var local = Path.Combine(DossierLocal, NomSur(b));
+            var local = Path.Combine(DossierLocal, Partage.NomSur(b));
             Directory.CreateDirectory(local);
             var (code, err) = await Rclone.ExecuterAsync(_c, "sync", Distant(b), local, "--include", "*.json", "--retries", "1");
-            if (code != 0 && !err.Contains("not found", StringComparison.OrdinalIgnoreCase)) { DerniereErreur = err; continue; }
-            if (code != 0) foreach (var f in Directory.GetFiles(local)) try { File.Delete(f); } catch { }
+            // Aucun verrou dans ce bucket : on oublie les anciens. Autre échec (réseau) : ceux déjà lus restent
+            // valables jusqu'à leur expiration, pour ne pas perdre un verrou à la moindre coupure.
+            if (code != 0 && err.Contains("not found", StringComparison.OrdinalIgnoreCase))
+                foreach (var f in Directory.GetFiles(local)) try { File.Delete(f); } catch { }
+            else if (code != 0) DerniereErreur = err;
             foreach (var f in Directory.GetFiles(local, "*.json"))
             {
                 try
@@ -178,29 +181,52 @@ public static class Presence
         return cle.Length >= 4 ? "…" + cle[^4..] : "?";
     }
 
-    private static string Distant(Connexion c) => $"cnx:{c.BucketJournal}/{Montage.DossierInterne}/pc";
+    private static string Distant(string bucket) => $"cnx:{bucket}/{Montage.DossierInterne}/pc";
 
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string?> _erreurs = new();
+
+    /// <summary>Pourquoi ce PC n'a pas pu se signaler aux autres (null si tout va bien).</summary>
+    public static string? DerniereErreur(Connexion c) => _erreurs.GetValueOrDefault(c.Id);
+
+    /// <summary>Signale ce PC dans chaque bucket partagé de ce lecteur.</summary>
     public static async Task PublierAsync(Connexion c)
     {
-        if (c.BucketJournal == null) return;
         var fiche = new FichePc(Environment.MachineName, Environment.UserName, VersionAppli, SuffixeCle(c), DateTime.UtcNow);
-        var temp = Path.Combine(Path.GetTempPath(), $"Cirrova-pc-{c.Id}.json");
+        var temp = Path.Combine(Path.GetTempPath(), $"Cirrova-pc-{c.Id}-{Guid.NewGuid():N}.json");
         await File.WriteAllTextAsync(temp, JsonSerializer.Serialize(fiche));
-        try { await Rclone.ExecuterAsync(c, "copyto", temp, $"{Distant(c)}/{Environment.MachineName}.json", "--retries", "1"); }
+        try
+        {
+            var buckets = await Partage.BucketsAsync(c);
+            var erreur = buckets.Count == 0 ? Partage.Erreur(c) : null;
+            foreach (var b in buckets)
+            {
+                var (code, err) = await Rclone.ExecuterAsync(c, "copyto", temp, $"{Distant(b)}/{Environment.MachineName}.json", "--retries", "1");
+                if (code != 0) erreur = Journal.DerniereLigne(err, code);
+            }
+            _erreurs[c.Id] = erreur;
+        }
+        catch (Exception e) { _erreurs[c.Id] = e.Message; throw; }
         finally { try { File.Delete(temp); } catch { } }
     }
 
-    public static async Task<List<FichePc>> LireAsync(Connexion c)
+    /// <summary>PC vus dans les buckets de ce lecteur (la fiche la plus récente de chacun), et l'erreur de lecture s'il y en a une.</summary>
+    public static async Task<(List<FichePc> Pc, string? Erreur)> LireAsync(Connexion c)
     {
-        var res = new List<FichePc>();
-        if (c.BucketJournal == null) return res;
-        var local = Config.Sous(Path.Combine("pc", c.Id));
-        await Rclone.ExecuterAsync(c, "sync", Distant(c), local, "--include", "*.json", "--retries", "1");
-        foreach (var f in Directory.GetFiles(local, "*.json"))
+        var fiches = new List<FichePc>();
+        var buckets = await Partage.BucketsAsync(c);
+        var erreur = buckets.Count == 0 ? Partage.Erreur(c) : null;
+        foreach (var b in buckets)
         {
-            try { if (JsonSerializer.Deserialize<FichePc>(await File.ReadAllTextAsync(f)) is { } p) res.Add(p); }
-            catch (Exception e) when (e is IOException or JsonException) { }
+            var local = Config.Sous(Path.Combine("pc", c.Id, Partage.NomSur(b)));
+            var (code, err) = await Rclone.ExecuterAsync(c, "sync", Distant(b), local, "--include", "*.json", "--retries", "1");
+            if (code != 0 && !err.Contains("not found", StringComparison.OrdinalIgnoreCase)) erreur = Journal.DerniereLigne(err, code);
+            foreach (var f in Directory.GetFiles(local, "*.json"))
+            {
+                try { if (JsonSerializer.Deserialize<FichePc>(await File.ReadAllTextAsync(f)) is { } p) fiches.Add(p); }
+                catch (Exception e) when (e is IOException or JsonException) { }
+            }
         }
-        return res.OrderBy(p => p.PC, StringComparer.OrdinalIgnoreCase).ToList();
+        return (fiches.GroupBy(p => p.PC, StringComparer.OrdinalIgnoreCase).Select(g => g.MaxBy(p => p.Vu)!)
+            .OrderBy(p => p.PC, StringComparer.OrdinalIgnoreCase).ToList(), erreur);
     }
 }
