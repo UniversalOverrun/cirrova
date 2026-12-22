@@ -13,7 +13,9 @@ Start-Process $Exe
 Verifie "l'appli démarre" (Attendre 30 { (AuDemarrage) })
 Start-Sleep 5
 Verifie "l'appli reste ouverte" (Lance)
-$avant = (Get-Item $Exe).CreationTimeUtc
+$deuxieme = Start-Process $Exe -PassThru
+Verifie 'une deuxième copie se ferme toute seule' ($deuxieme.WaitForExit(15000))
+Verifie 'la première copie reste ouverte' (Lance)
 Verifie 'réinstallation appli ouverte : elle est fermée proprement' ((Installer $Installateur) -eq 0)
 Verifie "l'ancienne copie est fermée" (Attendre 10 { -not (Lance) })
 Verifie 'pas de copie oubliée' (-not (Get-ChildItem $Dossier -Filter 'Cirrova.*.exe'))
