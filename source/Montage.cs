@@ -97,6 +97,7 @@ public sealed class Montage : IDisposable
         }
         else args.AddRange(new[] { "--filter", $"- /{DossierInterne}/**", "--filter", $"- /{AncienDossierInterne}/**" });
 
+        try { Journal.NoterReglage(cfg, _fichierJournal); } catch (IOException) { }
         // Verrou entre PC : liste vide au départ, tenue à jour par GestionVerrous. Le rclone officiel l'ignore.
         var blocages = GestionVerrous.FichierBlocages(cfg);
         try { File.Delete(blocages); } catch (IOException) { }

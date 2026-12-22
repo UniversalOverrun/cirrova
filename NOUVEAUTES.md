@@ -1,5 +1,12 @@
 # Nouveautés de Cirrova
 
+## 0.4.4
+
+- Changer le réglage du bucket d'un lecteur, par exemple pour « (tous les buckets) », ne fait plus disparaître l'historique de ce PC chez les autres. L'historique déjà retiré du cloud est renvoyé.
+- Une place ouverte dans Roblox Studio reste en lecture seule sur les autres PC jusqu'à la fermeture de Studio, et non plus 5 minutes après l'enregistrement.
+- L'historique montre aussi les dossiers créés, supprimés et renommés.
+- La fenêtre d'état ne signale des clés différentes que si deux PC en ont de différentes pour un même lecteur.
+
 ## 0.4.3
 
 - Un fichier utilisé sur un PC est maintenant bloqué en lecture seule sur les autres : il s'ouvre, mais ne peut être ni modifié, ni renommé, ni supprimé. Il se libère environ 40 secondes après la fermeture d'un document Office non modifié, et environ 5 minutes après le dernier envoi d'un fichier modifié. Options > « Verrou entre PC » pour désactiver.

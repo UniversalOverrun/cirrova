@@ -30,6 +30,9 @@ public static class Partage
     /// <summary>Pourquoi les buckets n'ont pas pu être trouvés (null si tout va bien).</summary>
     public static string? Erreur(Connexion c) => De(c).Erreur;
 
+    /// <summary>Tous les buckets montrés par un lecteur à plusieurs buckets (après BucketsAsync).</summary>
+    public static IReadOnlyCollection<string> Compte(Connexion c) => De(c).Compte;
+
     /// <summary>Ce PC utilise des fichiers de ces buckets : il doit y être visible des autres.</summary>
     public static void Utiliser(Connexion c, IEnumerable<string> buckets)
     {

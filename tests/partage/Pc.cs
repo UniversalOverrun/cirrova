@@ -23,7 +23,9 @@ if (args[0] == "publier")
     {
         lignes.Add(Ligne(f, "Copied (new)"));
     }
-    File.WriteAllLines(Path.Combine(c.DossierJournal, $"{DateTime.Now:yyyy-MM-dd_HHmmss}.log"), lignes);
+    var journal = Path.Combine(c.DossierJournal, $"{DateTime.Now:yyyy-MM-dd_HHmmss}.log");
+    File.WriteAllLines(journal, lignes);
+    if (Environment.GetEnvironmentVariable("SANS_REGLAGE") == null) Journal.NoterReglage(c, journal);
     suivi.Scanner();
     await verrous.TourAsync(true);
     await Presence.PublierAsync(c);

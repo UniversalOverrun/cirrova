@@ -15,7 +15,7 @@ public static class RcloneCorrige
 {
     private const string Ressource = "rclone-corrige.exe.gz";
     /// <summary>Empreinte de rclone.exe une fois décompressé. À changer avec la ressource.</summary>
-    public const string Sha256 = "FE66C2F93528313C892226E45DF9411EA2DA397B22BC8A3437E0124EC5C859FC";
+    public const string Sha256 = "CF222471205E1F88946ECB3C67858CAF5FD8B0BA6D9F75F99DCD3C6D8F444309";
 
     private static readonly object _verrou = new();
     private static string? _chemin;

@@ -446,6 +446,30 @@
  	return nil
  }
  
+@@ -1114,6 +1167,7 @@
+ 		fs.Errorf(d, "Dir.Mkdir failed to create directory: %v", err)
+ 		return nil, err
+ 	}
++	fs.Infof(path, "Directory created") // shown in Cirrova's history
+ 	fsDir := fs.NewDir(path, time.Now())
+ 	dir := newDir(d.vfs, d.f, d, fsDir)
+ 	d.addObject(dir)
+@@ -1146,6 +1200,7 @@
+ 		fs.Errorf(d, "Dir.Remove failed to remove directory: %v", err)
+ 		return err
+ 	}
++	fs.Infof(d.path, "Directory deleted") // shown in Cirrova's history
+ 	// The directory is gone, so no listing will resolve its virtual
+ 	// entries, which can only be deletes as it was empty. They must be
+ 	// removed now, or they will be counted in every parent and
+@@ -1265,6 +1320,7 @@
+ 			fs.Errorf(oldPath, "Dir.Rename error: %v", err)
+ 			return err
+ 		}
++		fs.Infof(oldPath, "Directory renamed to %q", newPath) // shown in Cirrova's history
+ 		newDir := fs.NewDirCopy(d.vfs.ctx, x).SetRemote(newPath)
+ 		// Update the node with the new details
+ 		if oldNode != nil {
 --- a/vfs/file.go
 +++ b/vfs/file.go
 @@ -55,6 +55,7 @@

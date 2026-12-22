@@ -70,6 +70,8 @@ public sealed class SuiviCache
             var nom = rel[(rel.LastIndexOf('/') + 1)..];
             if (EstProprietaire(nom))
             {
+                // Studio plante ou le PC s'éteint : son fichier .lock reste. Il ne compte que s'il date de ce démarrage de Windows.
+                if (EstVerrouStudio(nom) && m.Date < maintenant - TimeSpan.FromMilliseconds(Environment.TickCount64)) continue;
                 if (Cible(rel) is { } cible) utilisation.Add(cible);
                 continue;
             }
@@ -89,9 +91,13 @@ public sealed class SuiviCache
         EnUtilisation = utilisation;
     }
 
-    /// <summary>Fichier propriétaire d'Office (~$) ou de LibreOffice (.~lock.…#).</summary>
+    /// <summary>Roblox Studio garde « place.rbxl.lock » à côté de la place tant qu'elle est ouverte.</summary>
+    private static bool EstVerrouStudio(string nom) =>
+        nom.EndsWith(".rbxl.lock", StringComparison.OrdinalIgnoreCase) || nom.EndsWith(".rbxlx.lock", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Fichier propriétaire d'Office (~$), de LibreOffice (.~lock.…#) ou de Roblox Studio (.rbxl.lock).</summary>
     public static bool EstProprietaire(string nom) =>
-        nom.StartsWith("~$", StringComparison.Ordinal) ||
+        nom.StartsWith("~$", StringComparison.Ordinal) || EstVerrouStudio(nom) ||
         (nom.StartsWith(".~lock.", StringComparison.Ordinal) && nom.EndsWith('#'));
 
     /// <summary>Fichiers de travail des logiciels, jamais verrouillés.</summary>
@@ -110,6 +116,7 @@ public sealed class SuiviCache
         var nom = relProprietaire[(i + 1)..];
         if (nom.StartsWith(".~lock.", StringComparison.Ordinal))
             return dossier + nom[7..^1];
+        if (EstVerrouStudio(nom)) return dossier + nom[..^".lock".Length];
         // Word/Excel : « ~$ » + le nom, dont les 2 premiers caractères sont parfois remplacés (noms longs).
         var fin = nom[2..];
         var exact = dossier + fin;

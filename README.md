@@ -39,7 +39,7 @@ Chaque annonce de version est signée. Cirrova refuse une version dont la signat
 - Historique de synchro commun à tes PC, corbeille du cloud et anciennes versions des fichiers (avec le versioning
   activé sur le bucket).
 - Un fichier utilisé sur un PC est en lecture seule sur les autres : il s'ouvre, mais ne peut être ni modifié, ni
-  renommé, ni supprimé. Sont détectés les documents ouverts dans Office ou LibreOffice, et tout fichier modifié depuis
+  renommé, ni supprimé. Sont détectés les documents ouverts dans Office ou LibreOffice, les places ouvertes dans Roblox Studio, et tout fichier modifié depuis
   moins de 5 minutes. Il faut environ 40 secondes pour que les autres PC le sachent : deux ouvertures presque
   simultanées passent, avec une alerte. Désactivable dans Options.
 - Liste des PC, historique et verrous marchent entre tous les PC qui ont au moins un bucket en commun, même si

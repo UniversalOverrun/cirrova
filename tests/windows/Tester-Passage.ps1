@@ -64,6 +64,12 @@ try {
     Demarrer 'après coupure'
     Verifie 'envoi repris' (Attendre 60 { Contient "$cloud\seau\reprise.txt" 'reprise' })
 
+    # Dossiers : notés dans le journal que lit l'historique.
+    [void][IO.Directory]::CreateDirectory('X:\dossier-a'); [IO.Directory]::Move('X:\dossier-a', 'X:\dossier-b'); [IO.Directory]::Delete('X:\dossier-b')
+    Start-Sleep 2
+    $lignes = Get-ChildItem "$env:APPDATA\Cirrova\journal\essai001" -Filter *.log | Sort-Object LastWriteTime | Select-Object -Last 1 | Get-Content
+    foreach ($m in 'Directory created.*dossier-a', 'Directory renamed.*dossier-a', 'Directory deleted.*dossier-b') { Verifie "journal : $m" ([bool]($lignes -match $m)) }
+
     # Document ouvert dans Word sur ce PC : signalé aux autres, puis libéré à la fermeture.
     [IO.File]::WriteAllText('X:\rapport.docx', 'rapport')
     [IO.File]::WriteAllText('X:\~$rapport.docx', 'moi')
