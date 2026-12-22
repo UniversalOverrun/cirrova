@@ -97,7 +97,17 @@ public sealed class Montage : IDisposable
         }
         else args.AddRange(new[] { "--filter", $"- /{DossierInterne}/**", "--filter", $"- /{AncienDossierInterne}/**" });
 
-        var psi = Rclone.Infos(rclone, cfg, args);
+        // Verrou entre PC : liste vide au départ, tenue à jour par GestionVerrous. Le rclone officiel l'ignore.
+        var blocages = GestionVerrous.FichierBlocages(cfg);
+        try { File.Delete(blocages); } catch (IOException) { }
+        ProcessStartInfo Infos(string exe)
+        {
+            var p = Rclone.Infos(exe, cfg, args);
+            p.Environment["CIRROVA_VERROUS"] = blocages;
+            return p;
+        }
+
+        var psi = Infos(rclone);
         _arretDemande = false;
         Connexion = cfg;
         try { _rclone = Process.Start(psi); }
@@ -107,7 +117,7 @@ public sealed class Montage : IDisposable
             RcloneCorrige.Ecarter(e.Message);
             rclone = Prerequis.CheminRclone() ?? throw new InvalidOperationException(
                 $"Windows refuse de lancer le rclone de Cirrova ({e.Message}). Autorise-le dans ton antivirus, puis redémarre Cirrova.");
-            _rclone = Process.Start(Rclone.Infos(rclone, cfg, args));
+            _rclone = Process.Start(Infos(rclone));
         }
         if (_rclone == null) throw new InvalidOperationException("Impossible de lancer rclone.");
         _rclone.EnableRaisingEvents = true;
@@ -197,13 +207,12 @@ public sealed class Montage : IDisposable
     /// <summary>Nombre de fichiers du cache pas encore envoyés au cloud (repris au prochain montage).</summary>
     public static int FichiersEnAttente(string dossierCache)
     {
-        var meta = Path.Combine(dossierCache, "vfsMeta");
-        if (!Directory.Exists(meta)) return 0;
         var n = 0;
         try
         {
-            foreach (var f in Directory.EnumerateFiles(meta, "*", SearchOption.AllDirectories))
+            foreach (var f in Recuperation.RacinesMeta(dossierCache).SelectMany(r => Directory.EnumerateFiles(r, "*", SearchOption.AllDirectories)))
             {
+                if (SuiviCache.EstTemporaire(Path.GetFileName(f))) continue;
                 try { if (System.Text.RegularExpressions.Regex.IsMatch(File.ReadAllText(f), "\"Dirty\"\\s*:\\s*true")) n++; }
                 catch (IOException) { }
             }

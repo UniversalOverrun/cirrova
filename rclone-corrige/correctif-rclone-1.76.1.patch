@@ -1,3 +1,194 @@
+--- a/cmd/cmount/fs.go
++++ b/cmd/cmount/fs.go
+@@ -31,6 +31,7 @@
+ 	mu        sync.Mutex // to protect the below
+ 	handles   []vfs.Handle
+ 	destroyed atomic.Int32
++	verrous   *verrous // files in use on another PC (Cirrova)
+ }
+ 
+ // NewFS makes a new FS
+@@ -40,6 +41,8 @@
+ 		f:     VFS.Fs(),
+ 		opt:   opt,
+ 		ready: make(chan (struct{})),
++
++		verrous: nouveauxVerrous(),
+ 	}
+ 	return fsys
+ }
+@@ -157,6 +160,11 @@
+ 	stat.Blksize = 512
+ 	stat.Blocks = int64(Blocks)
+ 	stat.Birthtim = t
++	if node.IsFile() && fsys.verrous.bloque(node.Path()) {
++		// Read only attribute: Windows itself then refuses to modify or
++		// delete the file, and applications open it read only.
++		stat.Flags |= fuse.UF_READONLY
++	}
+ 	// fs.Debugf(nil, "stat = %+v", *stat)
+ 	return 0
+ }
+@@ -288,6 +296,9 @@
+ 
+ 	// translate the fuse flags to os flags
+ 	flags := translateOpenFlags(fi.Flags)
++	if flags&(os.O_WRONLY|os.O_RDWR|os.O_APPEND|os.O_CREATE|os.O_TRUNC) != 0 && fsys.verrous.bloque(path) {
++		return -fuse.EACCES
++	}
+ 	handle, err := fsys.VFS.OpenFile(path, flags, 0777)
+ 	if err != nil {
+ 		return translateError(err)
+@@ -318,6 +329,9 @@
+ func (fsys *FS) CreateEx(filePath string, mode uint32, fi *fuse.FileInfo_t) (errc int) {
+ 	defer log.Trace(filePath, "flags=0x%X, mode=0%o", fi.Flags, mode)("errc=%d, fh=0x%X", &errc, &fi.Fh)
+ 	fi.Fh = fhUnset
++	if fsys.verrous.bloque(filePath) {
++		return -fuse.EACCES
++	}
+ 	leaf, parentDir, errc := fsys.lookupParentDir(filePath)
+ 	if errc != 0 {
+ 		return errc
+@@ -352,6 +366,9 @@
+ 	if errc != 0 {
+ 		return errc
+ 	}
++	if handle == nil && fsys.verrous.bloque(path) {
++		return -fuse.EACCES
++	}
+ 	var err error
+ 	if handle != nil {
+ 		err = handle.Truncate(size)
+@@ -417,6 +434,9 @@
+ // Unlink removes a file.
+ func (fsys *FS) Unlink(filePath string) (errc int) {
+ 	defer log.Trace(filePath, "")("errc=%d", &errc)
++	if fsys.verrous.bloque(filePath) {
++		return -fuse.EACCES
++	}
+ 	leaf, parentDir, errc := fsys.lookupParentDir(filePath)
+ 	if errc != 0 {
+ 		return errc
+@@ -448,6 +468,9 @@
+ // Rename renames a file.
+ func (fsys *FS) Rename(oldPath string, newPath string) (errc int) {
+ 	defer log.Trace(oldPath, "newPath=%q", newPath)("errc=%d", &errc)
++	if fsys.verrous.bloqueDedans(oldPath) || fsys.verrous.bloque(newPath) {
++		return -fuse.EACCES
++	}
+ 	return translateError(fsys.VFS.Rename(oldPath, newPath))
+ }
+ 
+--- a/cmd/cmount/verrous.go
++++ b/cmd/cmount/verrous.go
+@@ -0,0 +1,107 @@
++//go:build cmount && ((linux && cgo) || (darwin && cgo) || (freebsd && cgo) || (openbsd && cgo) || windows)
++
++package cmount
++
++import (
++	"bufio"
++	"os"
++	"path"
++	"strconv"
++	"strings"
++	"sync"
++	"time"
++
++	"github.com/rclone/rclone/fs"
++)
++
++// verrous is Cirrova's list of files in use on another PC: they can be
++// opened here, but not modified, renamed or deleted.
++//
++// The list is a text file named by the environment variable
++// CIRROVA_VERROUS, one file per line: expiry (unix seconds), a tab, then
++// the path in the mount. It is read again when it changes, at most once a
++// second. A lock stops counting when it expires, so nothing stays locked if
++// Cirrova is no longer there to update the list.
++type verrous struct {
++	fichier string
++
++	mu       sync.Mutex
++	controle time.Time // when fichier was last checked
++	date     time.Time
++	taille   int64
++	liste    map[string]int64 // normalised path -> expiry
++}
++
++func nouveauxVerrous() *verrous {
++	return &verrous{fichier: os.Getenv("CIRROVA_VERROUS")}
++}
++
++// cleVerrou normalises a path: Windows ignores case
++func cleVerrou(chemin string) string {
++	return strings.ToLower(strings.Trim(path.Clean("/"+strings.TrimSpace(chemin)), "/"))
++}
++
++// actuels returns the current list. The map is never modified once returned.
++func (v *verrous) actuels() map[string]int64 {
++	if v == nil || v.fichier == "" {
++		return nil
++	}
++	v.mu.Lock()
++	defer v.mu.Unlock()
++	if time.Since(v.controle) < time.Second {
++		return v.liste
++	}
++	v.controle = time.Now()
++	info, err := os.Stat(v.fichier)
++	if err != nil {
++		if os.IsNotExist(err) {
++			v.liste, v.date, v.taille = nil, time.Time{}, 0
++		}
++		return v.liste
++	}
++	if info.ModTime().Equal(v.date) && info.Size() == v.taille {
++		return v.liste
++	}
++	f, err := os.Open(v.fichier)
++	if err != nil {
++		return v.liste // being replaced: read next time
++	}
++	defer func() { _ = f.Close() }()
++	liste := map[string]int64{}
++	lignes := bufio.NewScanner(f)
++	lignes.Buffer(nil, 1<<20)
++	for lignes.Scan() {
++		expire, chemin, ok := strings.Cut(strings.TrimPrefix(lignes.Text(), "\uFEFF"), "\t")
++		if n, err := strconv.ParseInt(expire, 10, 64); ok && err == nil && cleVerrou(chemin) != "" {
++			liste[cleVerrou(chemin)] = n
++		}
++	}
++	if err := lignes.Err(); err != nil {
++		fs.Errorf(nil, "cirrova: lock list unreadable: %v", err)
++		return v.liste
++	}
++	v.liste, v.date, v.taille = liste, info.ModTime(), info.Size()
++	return v.liste
++}
++
++// bloque reports whether chemin is in use on another PC
++func (v *verrous) bloque(chemin string) bool {
++	liste := v.actuels()
++	return len(liste) > 0 && liste[cleVerrou(chemin)] > time.Now().Unix()
++}
++
++// bloqueDedans reports whether chemin, or a file below it, is in use on
++// another PC
++func (v *verrous) bloqueDedans(chemin string) bool {
++	liste := v.actuels()
++	if len(liste) == 0 {
++		return false
++	}
++	cle, maintenant := cleVerrou(chemin), time.Now().Unix()
++	for verrou, expire := range liste {
++		if expire > maintenant && (verrou == cle || strings.HasPrefix(verrou, cle+"/")) {
++			return true
++		}
++	}
++	return false
++}
 --- a/lib/file/rename_other.go
 +++ b/lib/file/rename_other.go
 @@ -0,0 +1,11 @@
@@ -397,7 +588,17 @@
  	f.mu.RLock()
 --- a/vfs/read_write.go
 +++ b/vfs/read_write.go
-@@ -66,7 +66,7 @@
+@@ -45,7 +45,8 @@
+ 	// get an item to represent this from the cache
+ 	item := d.vfs.cache.Item(f.CachePath())
+ 
+-	exists := f.exists() || (item.Exists() && !item.WrittenBack())
++	// A cache file which isn't waiting for upload is only a leftover
++	exists := f.exists() || (item.Exists() && !item.WrittenBack() && item.IsDirty())
+ 
+ 	// if O_CREATE and O_EXCL are set and if path already exists, then return EEXIST
+ 	if flags&(os.O_CREATE|os.O_EXCL) == os.O_CREATE|os.O_EXCL && exists {
+@@ -66,7 +67,7 @@
  			return nil, fmt.Errorf("cache open with O_TRUNC: failed to truncate: %w", err)
  		}
  		// we definitely need to write back the item even if we don't write to it
@@ -406,7 +607,7 @@
  	}
  
  	if !fh.readOnly() {
-@@ -86,6 +86,46 @@
+@@ -86,6 +87,46 @@
  	return (fh.flags & accessModeMask) == os.O_WRONLY
  }
  
@@ -453,7 +654,7 @@
  // openPending opens the file if there is a pending open
  //
  // call with the lock held
-@@ -95,14 +135,11 @@
+@@ -95,14 +136,11 @@
  	}
  	defer log.Trace(fh.logPrefix(), "")("err=%v", &err)
  
@@ -487,7 +688,20 @@
  	root        *Dir
 --- a/vfs/vfscache/cache.go
 +++ b/vfs/vfscache/cache.go
-@@ -379,7 +379,7 @@
+@@ -96,7 +96,11 @@
+ 			relativeDirPath = relativeDirPath[2:] // Trim off the "//" for the result to be a valid when appending to another path
+ 		}
+ 	}
+-	relativeDirPath = fremote.Name() + "/" + relativeDirPath
++	// rclone adds a hash of the overridden options to the name of the remote,
++	// eg "cnx{AbCdE}". Leave it out of the cache path: otherwise the files waiting to be
++	// uploaded are lost sight of whenever an option or a key changes.
++	name, _, _ := strings.Cut(fremote.Name(), "{")
++	relativeDirPath = name + "/" + relativeDirPath
+ 	relativeDirPath = clean(relativeDirPath)
+ 	relativeDirOSPath := toOSPath(relativeDirPath)
+ 
+@@ -379,7 +383,7 @@
  	return item.Exists()
  }
  
@@ -496,7 +710,7 @@
  func rename(osOldPath, osNewPath string) error {
  	sfi, err := os.Stat(osOldPath)
  	if err != nil {
-@@ -411,17 +411,53 @@
+@@ -411,17 +415,53 @@
  			return nil
  		}
  	}
@@ -551,7 +765,7 @@
  		return err
  	}
  
-@@ -433,6 +469,10 @@
+@@ -433,6 +473,10 @@
  	}
  	c.mu.Unlock()
  
@@ -562,10 +776,14 @@
  	fs.Infof(name, "vfs cache: renamed in cache to %q", newName)
  	return nil
  }
-@@ -498,6 +538,34 @@
- 	return item.remove("file deleted")
- }
- 
+@@ -495,7 +539,68 @@
+ 	if item == nil {
+ 		return false
+ 	}
+-	return item.remove("file deleted")
++	return item.removeDeleted()
++}
++
 +// Forget removes name from the cache when its contents are known to be
 +// out of date, even if it is open. Any open handles carry on using the
 +// old contents.
@@ -594,9 +812,51 @@
 +	item.finishReplaced()
 +}
 +
++// setAside moves the cache file of an abandoned item out of the cache, to
++// vfsSetAside in the cache directory, so its name can be used again. Its
++// contents may not exist anywhere else so they are never deleted.
++func (c *Cache) setAside(item *Item) {
++	name := item.GetName()
++	item.mu.Lock()
++	defer item.mu.Unlock()
++	osPath := c.toOSPath(name)
++	fi, err := os.Stat(osPath)
++	if err != nil {
++		fs.Errorf(name, "vfs cache: failed to read abandoned cache file: %v", err)
++		return
++	}
++	if fi.Size() == 0 {
++		item._removeFile("abandoned and empty")
++	} else {
++		dir := file.UNCPath(filepath.Join(config.GetCacheDir(), "vfsSetAside", time.Now().Format("20060102-150405.000000000")))
++		aside := filepath.Join(dir, filepath.Base(osPath))
++		if err = createDir(dir); err == nil {
++			err = file.Rename(osPath, aside)
++		}
++		if err != nil {
++			fs.Errorf(name, "vfs cache: failed to set abandoned cache file aside: %v", err)
++			return // keep it as it is until the next start
++		}
++		fs.Logf(name, "vfs cache: file was never uploaded and is not in use, moved to %q", aside)
++	}
++	item._removeMeta("abandoned")
++	c.mu.Lock()
++	delete(c.item, name)
++	c.mu.Unlock()
+ }
+ 
  // SetModTime should be called to set the modification time of the cache file
- func (c *Cache) SetModTime(name string, modTime time.Time) {
- 	item, _ := c.get(name)
+@@ -548,6 +653,10 @@
+ 			}
+ 			item, found := c.get(name)
+ 			if !found {
++				if item.abandoned() {
++					c.setAside(item)
++					return nil
++				}
+ 				err := item.reload(ctx)
+ 				if err != nil {
+ 					fs.Errorf(name, "vfs cache: failed to reload item: %v", err)
 --- a/vfs/vfscache/item.go
 +++ b/vfs/vfscache/item.go
 @@ -70,6 +70,7 @@
@@ -687,7 +947,36 @@
  		fs.Infof(item.name, "vfs cache: queuing for upload in %v", item.c.opt.WriteBack)
  		if syncWriteBack {
  			// do synchronous writeback
-@@ -953,6 +972,9 @@
+@@ -942,6 +961,28 @@
+ 	return nil
+ }
+ 
++// abandoned returns true if the item was left in the cache by a file which
++// was deleted while it was open: it is not waiting for upload and doesn't
++// come from the remote, so nothing would ever upload, list or remove it.
++func (item *Item) abandoned() bool {
++	item.mu.Lock()
++	defer item.mu.Unlock()
++	return !item.info.Dirty && item.info.Fingerprint == "" && item._exists()
++}
++
++// removeDeleted removes the item from the cache as its file was deleted.
++//
++// The item may still have open handles, which carry on using the open cache
++// file. It must never write files at its path again, as that would leave
++// behind an entry which is neither uploaded nor listed.
++func (item *Item) removeDeleted() (wasWriting bool) {
++	item.mu.Lock()
++	defer item.mu.Unlock()
++	wasWriting = item._remove("file deleted")
++	item.replaced = true
++	return wasWriting
++}
++
+ // WrittenBack checks to see if the item has been written back or not
+ func (item *Item) WrittenBack() bool {
+ 	item.mu.Lock()
+@@ -953,6 +994,9 @@
  //
  // call with lock held
  func (item *Item) _removeFile(reason string) {
@@ -697,7 +986,7 @@
  	osPath := item.c.toOSPath(item.name) // No locking in Cache
  	err := os.Remove(osPath)
  	if err != nil {
-@@ -968,6 +990,9 @@
+@@ -968,6 +1012,9 @@
  //
  // call with lock held
  func (item *Item) _removeMeta(reason string) {
@@ -707,7 +996,7 @@
  	osPathMeta := item.c.toOSPathMeta(item.name) // No locking in Cache
  	err := os.Remove(osPathMeta)
  	if err != nil {
-@@ -1050,6 +1075,11 @@
+@@ -1050,6 +1097,11 @@
  	item.mu.Lock()
  	defer item.mu.Unlock()
  
@@ -719,7 +1008,7 @@
  	// The item is not being used now.  Just remove it instead of resetting it.
  	// Items in their grace period are treated as in-use; the cache
  	// cleaner will pick them up on the next pass.
-@@ -1269,6 +1299,14 @@
+@@ -1269,6 +1321,14 @@
  		return errors.New("no space left on device")
  	} */
  	fs.Debugf(nil, "vfs cache: looking for range=%+v in %+v - present %v", r, item.info.Rs, present)
@@ -734,7 +1023,7 @@
  	item.mu.Unlock()
  	defer item.mu.Lock()
  	if present {
-@@ -1332,6 +1370,9 @@
+@@ -1332,6 +1392,9 @@
  //
  // call with lock held
  func (item *Item) _setModTime(modTime time.Time) {
@@ -744,7 +1033,7 @@
  	fs.Debugf(item.name, "vfs cache: setting modification time to %v", modTime)
  	osPath := item.c.toOSPath(item.name) // No locking in Cache
  	err := os.Chtimes(osPath, modTime, modTime)
-@@ -1413,7 +1454,7 @@
+@@ -1413,7 +1476,7 @@
  	}
  
  	// Check to see if object has shrunk - if so don't read too much.
@@ -753,7 +1042,7 @@
  		fs.Debugf(item.o, "Size has changed from %d to %d", item.info.Size, item.o.Size())
  		err = item._truncate(item.o.Size())
  		if err != nil {
-@@ -1559,11 +1600,22 @@
+@@ -1559,11 +1622,22 @@
  }
  
  // rename the item
@@ -776,7 +1065,7 @@
  	// stop downloader
  	downloaders := item.downloaders
  	item.downloaders = nil
-@@ -1576,13 +1628,17 @@
+@@ -1576,13 +1650,17 @@
  	item.o = newObj
  	item._updateFingerprint()
  
@@ -801,7 +1090,7 @@
  	}
  
  	item.mu.Unlock()
-@@ -1592,5 +1648,63 @@
+@@ -1592,5 +1670,63 @@
  		_ = downloaders.Close(nil)
  	}
  	item.c.writeback.Rename(id, newName)

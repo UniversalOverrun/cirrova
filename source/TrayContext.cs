@@ -196,6 +196,7 @@ public sealed class TrayContext : ApplicationContext
             var gv = new GestionVerrous(c, suivi);
             gv.Alerte += msg => _ui.Post(_ => Bulle(msg, ToolTipIcon.Warning), null);
             _verrous[c.Id] = gv;
+            _ = RecupererAsync(c);
             _ = PublierJournalAsync(c);   // visible des autres PC tout de suite, sans attendre 5 minutes
             if (!silencieux) Bulle($"« {c.NomAffiche} ({c.Lecteur}) » est disponible dans Ce PC.", ToolTipIcon.Info);
             return true;
@@ -246,6 +247,23 @@ public sealed class TrayContext : ApplicationContext
     private async Task PublierJournauxAsync()
     {
         foreach (var c in _cfg.Connexions.ToList()) await PublierJournalAsync(c);
+        foreach (var c in _cfg.Connexions.Where(c => EstMonte(c.Id)).ToList()) await RecupererAsync(c);
+    }
+
+    private readonly HashSet<string> _echecsAnnonces = new(StringComparer.Ordinal);
+
+    /// <summary>Envoie les fichiers oubliés dans un ancien dossier du cache (réessayé toutes les 5 minutes).</summary>
+    private async Task RecupererAsync(Connexion c)
+    {
+        try
+        {
+            var (envoyes, echecs) = await Task.Run(() => Recuperation.TourAsync(c));
+            if (envoyes.Count > 0)
+                Bulle($"{c.NomAffiche} : {envoyes.Count} fichier(s) resté(s) dans l'ancien cache envoyé(s) au cloud, dont « {envoyes[0][(envoyes[0].LastIndexOf('/') + 1)..]} ».", ToolTipIcon.Info);
+            if (echecs.Count > 0 && _echecsAnnonces.Add(c.Id))
+                Bulle($"{c.NomAffiche} : {echecs.Count} fichier(s) de l'ancien cache pas encore envoyé(s), dont « {echecs[0]} ». Ne vide pas le cache.", ToolTipIcon.Warning);
+        }
+        catch { /* réessayé au prochain passage */ }
     }
 
     private static async Task PublierJournalAsync(Connexion c)
@@ -377,7 +395,7 @@ public sealed class TrayContext : ApplicationContext
     private ToolStripMenuItem MenuOptions()
     {
         var o = new ToolStripMenuItem("Options");
-        o.DropDownItems.Add(new ToolStripMenuItem("Verrou entre PC (prévenir si un fichier est ouvert ailleurs)", null, (_, _) =>
+        o.DropDownItems.Add(new ToolStripMenuItem("Verrou entre PC (lecture seule si un fichier est utilisé ailleurs)", null, (_, _) =>
         {
             _cfg.VerrouEntrePc = !_cfg.VerrouEntrePc;
             _cfg.Enregistrer();
