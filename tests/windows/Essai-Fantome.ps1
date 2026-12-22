@@ -18,7 +18,7 @@ function Verifie($nom, $ok) { if ($ok) { Write-Host "OK    $nom" } else { $scrip
 function Monter {
   # « cnx: » sans bucket : mode « tous les buckets » de Cirrova
   $script:m = Start-Process $Rclone ("mount cnx: $Lettre --network-mode --vfs-cache-mode full --vfs-write-back 5s --dir-cache-time 8760h " +
-    "--vfs-fast-fingerprint --use-server-modtime --attr-timeout 5s --cache-dir `"$t\cache`" --log-level INFO --log-file `"$t\mount.log`"") -PassThru -WindowStyle Hidden
+    "--vfs-fast-fingerprint --use-server-modtime --attr-timeout 5s --cache-dir `"$t\cache`" --log-level DEBUG --log-file `"$t\mount.log`"") -PassThru -WindowStyle Hidden
   for ($i = 0; $i -lt 60 -and -not (Test-Path "$Lettre\seau"); $i++) { Start-Sleep -Milliseconds 500 }
   if (-not (Test-Path "$Lettre\seau")) { throw 'le lecteur ne se monte pas' }
 }
@@ -70,6 +70,9 @@ finally {
   if ($script:m -and -not $script:m.HasExited) { Stop-Process -Id $script:m.Id -Force }
   if (-not $s3.HasExited) { Stop-Process -Id $s3.Id -Force }
 }
-Get-Content "$t\mount.log" -ErrorAction SilentlyContinue | Select-String 'ERROR|NOTICE|failed' | Select-Object -First 20
+if ($script:echecs) {
+  Get-ChildItem "$t\cache" -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "      $($_.FullName.Substring($t.Length)) $($_.Length)" }
+  Get-Content "$t\mount.log" -ErrorAction SilentlyContinue | Select-String "lock|ERROR" | Select-Object -First 150
+}
 Write-Host "Echecs : $script:echecs (journaux : $t)"
 exit [int]($script:echecs -gt 0)
