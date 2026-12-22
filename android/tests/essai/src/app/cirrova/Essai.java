@@ -1,0 +1,188 @@
+package app.cirrova;
+
+import android.app.Activity;
+import android.app.Instrumentation;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.ShortcutManager;
+import android.net.Uri;
+import android.os.Bundle;
+import android.provider.DocumentsContract;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDateTime;
+import java.util.*;
+
+/**
+ * Essais sur un vrai Android, pilotés par tests/essayer.sh (am instrument -e cas …). N'existe que dans la copie d'essai.
+ * Les fichiers passent par le fournisseur de documents, comme avec n'importe quelle appli du téléphone.
+ */
+public final class Essai extends Instrumentation {
+    private Bundle args;
+    private final StringBuilder sortie = new StringBuilder();
+    private Context c;
+
+    @Override public void onCreate(Bundle b) { args = b; start(); }
+
+    private void dire(String s) { sortie.append('\n').append(s); }
+    private void verifier(boolean ok, String quoi) { dire((ok ? "ok      " : "ÉCHEC   ") + quoi); }
+    private String[] liste(String nom) { String s = args.getString(nom, ""); return s.isEmpty() ? new String[0] : s.split("\\|"); }
+
+    @Override public void onStart() {
+        super.onStart();
+        c = getTargetContext();
+        try {
+            switch (args.getString("cas")) {
+                case "lecteur": lecteur(args.getString("bucket")); break;
+                case "ecrire": for (String f : liste("fichiers")) ecrire(f, args.getString("contenu", f)); fin(); break;
+                case "ouvrir": for (String f : liste("fichiers")) dire("LU " + new String(lireDoc(f), StandardCharsets.UTF_8)); break;
+                case "supprimer": for (String f : liste("fichiers")) tenter(f, () -> DocumentsContract.deleteDocument(c.getContentResolver(), uri(f))); fin(); break;
+                case "renommer": tenter(args.getString("de"), () -> DocumentsContract.renameDocument(c.getContentResolver(), uri(args.getString("de")), args.getString("vers"))); fin(); break;
+                case "dossier": Operations.creerDossier(c, l(), args.getString("parent"), args.getString("nom")); fin(); break;
+                case "ancien": ancien(); break;
+                case "publier": publier(); break;
+                case "lire": lire(); break;
+                case "unitaires": unitaires(); break;
+                case "ecrans": ecrans(); break;
+                case "maj": maj(); break;
+                default: throw new IllegalArgumentException(args.getString("cas"));
+            }
+        } catch (Throwable e) {
+            StringWriter w = new StringWriter();
+            e.printStackTrace(new PrintWriter(w));
+            dire("ÉCHEC   " + w);
+        }
+        Bundle r = new Bundle();
+        r.putString(REPORT_KEY_STREAMRESULT, sortie + "\n");
+        finish(Activity.RESULT_OK, r);
+    }
+
+    private Lecteur l() { return Reglages.lecteurs(c).get(0); }
+    private Uri uri(String chemin) { return DocumentsContract.buildDocumentUri(Fournisseur.AUTORITE, Chemins.doc(l(), chemin)); }
+
+    /** Ajoute le lecteur, ou change son bucket (comme « Modifier »). */
+    private void lecteur(String bucket) {
+        List<Lecteur> ls = Reglages.lecteurs(c);
+        Lecteur l = ls.isEmpty() ? new Lecteur() : ls.get(0).copie();
+        l.fournisseur = Lecteur.AUTRE;
+        l.endpointPerso = "http://127.0.0.1:5588";
+        l.bucket = bucket;
+        Cles.enregistrer(c, l.id, "essai", "essai");
+        Reglages.enregistrer(c, l);
+        Reglages.appareil(c, "TELEPHONE");
+        dire("LECTEUR " + l().bucket + " " + Cles.lire(c, l.id)[0]);
+    }
+
+    private interface Action { void faire() throws Exception; }
+
+    private void tenter(String quoi, Action a) {
+        try { a.faire(); dire("FAIT " + quoi); } catch (Exception e) { dire("REFUSE " + quoi + " : " + e.getMessage()); }
+    }
+
+    /** Écrit un fichier comme une autre appli : création si besoin, puis ouverture en écriture. */
+    private void ecrire(String chemin, String contenu) {
+        tenter(chemin, () -> {
+            Uri u = uri(chemin);
+            if (args.getString("nouveau") != null)
+                u = DocumentsContract.createDocument(c.getContentResolver(), uri(Chemins.parent(chemin)), "application/octet-stream", Chemins.nom(chemin));
+            try (OutputStream o = c.getContentResolver().openOutputStream(u, "wt")) { o.write(contenu.getBytes(StandardCharsets.UTF_8)); }
+        });
+    }
+
+    private byte[] lireDoc(String chemin) throws IOException {
+        try (InputStream in = c.getContentResolver().openInputStream(uri(chemin))) { return S3.toutLire(in); }
+    }
+
+    /** Attend la fin des envois, puis échange avec les autres appareils. */
+    private void fin() throws Exception {
+        Thread.sleep(1000);
+        for (int i = 0; i < 60 && !Base.get(c).tousLesEnvois().isEmpty(); i++) Thread.sleep(500);
+        for (Base.Envoi e : Base.get(c).tousLesEnvois()) dire("ÉCHEC   pas envoyé : " + e.chemin + " " + e.erreur);
+        publier();
+    }
+
+    private void publier() {
+        Verrous.tour(c, l(), true);
+        Presence.publier(c, l());
+        String e = Journal.publier(c, l(), true);
+        if (e != null) dire("ERREUR journal " + e);
+        if (Presence.derniereErreur(l()) != null) dire("ERREUR fiche " + Presence.derniereErreur(l()));
+        if (Verrous.derniereErreur != null) dire("ERREUR verrou " + Verrous.derniereErreur);
+    }
+
+    /** Ce que ce téléphone voit des autres, présenté comme tests/partage/Pc.cs. */
+    private void lire() throws Exception {
+        Verrous.tour(c, l(), true);
+        for (Verrous.Verrou v : Verrous.autres(l())) {
+            dire("VERROU " + v.pc + " " + v.fichier);
+            if (Verrous.bloque(c, l(), v.fichier) != null) dire("BLOQUE " + l().relatif(v.fichier));
+        }
+        for (Presence.Fiche f : Presence.lire(c, l())) dire("PC " + f.pc + " " + f.version);
+        Journal.recupererTous(c, l());
+        for (Journal.Evenement e : Journal.lire(c, l(), true, 7)) dire(("HISTORIQUE " + e.pc + " " + e.action + " " + l().relatif(e.fichier)).trim());
+        if (Verrous.derniereErreur != null) dire("ERREUR verrou " + Verrous.derniereErreur);
+    }
+
+    /** Journal laissé par la 0.2.0, sur le téléphone. */
+    private void ancien() throws IOException {
+        File d = new File(new File(c.getFilesDir(), "journal"), l().id);
+        d.mkdirs();
+        try (Writer w = new FileWriter(new File(d, "android-" + Dates.isoLocal(System.currentTimeMillis()).substring(0, 10) + ".log"))) {
+            w.write("{\"time\":\"" + Dates.isoLocal(System.currentTimeMillis()) + "\",\"level\":\"info\",\"msg\":\"Copied (new)\",\"object\":\"" + args.getString("objet") + "\"}\n");
+        }
+    }
+
+    private void unitaires() throws Exception {
+        PlagesMaj p = PlagesMaj.lire("1|6|1320-360");   // samedi 22:00 → 06:00
+        LocalDateTime samedi = LocalDateTime.of(2026, 1, 31, 23, 0);
+        verifier(p.autorise(samedi), "plage : samedi 23:00");
+        verifier(p.autorise(samedi.plusHours(6)), "plage : dimanche 05:00");
+        verifier(!p.autorise(samedi.plusHours(8)), "plage : dimanche 07:00 refusé");
+        verifier(!p.autorise(samedi.minusDays(1)), "plage : vendredi refusé");
+        verifier(PlagesMaj.lire(p.ecrire()).ecrire().equals(p.ecrire()) && !PlagesMaj.lire("1||").autorise(samedi), "plage : relue à l'identique, aucune plage = jamais");
+        verifier(PlagesMaj.lire("").autorise(samedi), "sans réglage : à tout moment");
+        verifier(Chemins.recupere("docs/a.b/note.txt", 0).matches("docs/a\\.b/note \\(récupéré 19(69|70)-.*\\)\\.txt"), "nom d'un fichier récupéré");
+        String apk = "\"assets\":[{\"name\":\"Cirrova-Android-%s.apk\",\"size\":5,\"digest\":\"sha256:ab\"}]}";
+        String json = "[{\"tag_name\":\"v9.0.0\"," + String.format(apk, "9.0.0") + ",{\"tag_name\":\"android-v0.9.0\"," + String.format(apk, "0.9.0")
+                + ",{\"tag_name\":\"android-v0.10.0\"," + String.format(apk, "0.10.0") + ",{\"tag_name\":\"android-v3.0.0\",\"draft\":true," + String.format(apk, "3.0.0")
+                + ",{\"tag_name\":\"android-v2.0.0\",\"assets\":[]}]";
+        MiseAJour.Annonce a = MiseAJour.derniere(json);
+        verifier(a != null && a.version.equals("0.10.0") && a.taille == 5 && a.sha256.equals("ab"), "GitHub : dernière version Android, sans celles de Windows");
+        verifier(MiseAJour.derniere("[]") == null, "GitHub : aucune version");
+        Destinations.utiliser(c, l(), "docs/Projet/");
+        Destinations.utiliser(c, l(), "docs/");
+        Destinations.utiliser(c, l(), "docs/Projet/");
+        List<Destinations.Destination> d = Destinations.recentes(c);
+        verifier(d.size() == 2 && d.get(0).chemin.equals("docs/Projet/"), "derniers dossiers utilisés");
+        verifier(c.getSystemService(ShortcutManager.class).getDynamicShortcuts().size() == 2, "dossiers proposés dans la fenêtre Partager");
+    }
+
+    /** Ouvre chaque écran : aucun ne doit planter. */
+    private void ecrans() throws Exception {
+        Class<?>[] ecrans = {MainActivity.class, LecteurActivity.class, EtatActivity.class, HistoriqueActivity.class, CorbeilleActivity.class,
+                OptionsActivity.class, MisesAJourActivity.class};
+        for (Class<?> e : ecrans) {
+            Activity a = startActivitySync(new Intent(c, e).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            Thread.sleep(1500);
+            verifier(!a.isFinishing(), "écran " + e.getSimpleName());
+            runOnMainSync(a::finish);
+        }
+        Activity v = startActivitySync(new Intent(c, VersionsActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                .putExtra("lecteur", l().id).putExtra("chemin", "docs/PC/note.txt"));
+        Thread.sleep(1500);
+        runOnMainSync(v::finish);
+    }
+
+    private void maj() throws Exception {
+        PlagesMaj m = new PlagesMaj();
+        m.actives = args.getString("actives", "oui").equals("oui");
+        Reglages.maj(c, m);
+        Reglages.valeur(c, "majProchaine", 0);
+        Reglages.texte(c, "majProposee", "");
+        Moteur.derniereUtilisation = 0;
+        MiseAJour.automatique(c);
+        dire("ETAT " + MiseAJour.etat);
+        Thread.sleep(15000);   // l'installation arrête l'appli avant la fin
+        dire("TOUJOURS LA");
+    }
+}

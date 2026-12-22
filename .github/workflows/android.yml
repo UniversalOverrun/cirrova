@@ -1,0 +1,109 @@
+# Cirrova pour Android. À chaque changement du dossier android/ : fabrication et essais sur des téléphones simulés.
+# Pour publier : onglet Actions > Cirrova Android > bouton « Run workflow ». Même chose, puis publication de la version écrite
+# dans android/AndroidManifest.xml. Elle n'est jamais marquée « latest » : c'est là que les PC cherchent leurs mises à jour.
+name: Cirrova Android
+on:
+  push:
+    branches: [main]
+    paths: ['android/**', '.github/workflows/android.yml']
+  pull_request:
+    paths: ['android/**', '.github/workflows/android.yml', 'tests/partage/**', 'source/Partage.cs', 'source/Verrous.cs', 'source/Journal.cs']
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' android/AndroidManifest.xml)
+          code=$(sed -n 's/.*android:versionCode="\([^"]*\)".*/\1/p' android/AndroidManifest.xml)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          grep -qx "## $version" android/NOUVEAUTES.md || { echo "::error::Décris la version $version dans android/NOUVEAUTES.md."; exit 1; }
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/android-v$version" >/dev/null 2>&1; then
+            echo "::error::La version $version est déjà publiée : augmente versionName et versionCode ($code) dans android/AndroidManifest.xml."; exit 1
+          fi
+      - name: Client S3
+        run: |
+          python3 -m venv "$RUNNER_TEMP/moto" && "$RUNNER_TEMP/moto/bin/pip" install -q 'moto[server]'
+          "$RUNNER_TEMP/moto/bin/moto_server" -p 5078 >/dev/null 2>&1 &
+          javac -encoding UTF-8 -d "$RUNNER_TEMP/s3" android/src/app/cirrova/S3.java android/tests/TestS3.java
+          curl -s --retry 20 --retry-connrefused --retry-delay 1 -X PUT http://127.0.0.1:5078/essai \
+            -H 'Authorization: AWS4-HMAC-SHA256 Credential=essai/20260101/us-east-1/s3/aws4_request'
+          java -Dfile.encoding=UTF-8 -cp "$RUNNER_TEMP/s3" TestS3 http://127.0.0.1:5078
+
+  essai-telephone:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        android: [29, 34]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 8.0.x
+      - name: rclone (même version que celle de Cirrova pour Windows)
+        run: GOTOOLCHAIN=auto GOBIN="$RUNNER_TEMP" go install github.com/rclone/rclone@v1.76.1
+      - name: Téléphone simulé
+        env:
+          IMAGE: system-images;android-${{ matrix.android }};google_apis;x86_64
+        run: |
+          sudo chmod 666 /dev/kvm
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
+          yes | "$sdk/sdkmanager" --install "$IMAGE" emulator platform-tools >/dev/null
+          echo no | "$sdk/avdmanager" create avd -n essai -k "$IMAGE" -d pixel_5 >/dev/null
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          nohup "$ANDROID_HOME/emulator/emulator" -avd essai -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect >"$RUNNER_TEMP/emulateur.log" 2>&1 &
+          timeout 300 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell 'while [ -z "$(getprop sys.boot_completed)" ]; do sleep 2; done' \
+            || { tail -50 "$RUNNER_TEMP/emulateur.log"; exit 1; }
+      - name: Partage avec un PC, verrous, conflits, écrans, mises à jour
+        run: android/tests/essayer.sh "$RUNNER_TEMP/rclone"
+
+  publier:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    needs: [version, essai-telephone]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Signer et publier
+        env:
+          CLE_BASE64: ${{ secrets.CLE_ANDROID }}
+          MDP: ${{ secrets.MDP_ANDROID }}
+          GH_TOKEN: ${{ github.token }}
+          version: ${{ needs.version.outputs.version }}
+          # Empreinte (publique) du certificat des versions déjà installées : une autre clé couperait les mises à jour.
+          CERTIFICAT: 0386eaaa57229afffeeb537bad815c19d6dde84b6fc2eb51d0872f0a0a3bcb0c
+        run: |
+          [ -n "$CLE_BASE64" ] && [ -n "$MDP" ] || { echo "::error::Il manque le secret CLE_ANDROID ou MDP_ANDROID dans les réglages du dépôt."; exit 1; }
+          umask 077
+          export CLE="$RUNNER_TEMP/cle.jks"
+          trap 'rm -f "$CLE"' EXIT
+          printf '%s' "$CLE_BASE64" | tr -d '[:space:]' | base64 -d > "$CLE" || { echo "::error::Le secret CLE_ANDROID est incomplet : copie-le de nouveau en entier."; exit 1; }
+          apk="Cirrova-Android-$version.apk"
+          android/construire.sh "$apk"
+          outils=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$outils/apksigner" verify --print-certs "$apk" | grep -qi "SHA-256 digest: $CERTIFICAT" \
+            || { echo "::error::Cette clé n'est pas celle des versions déjà installées : rien n'est publié."; exit 1; }
+          awk -v v="## $version" 'index($0, "## ")==1 { dans = ($0 == v); next } dans' android/NOUVEAUTES.md > notes.md
+          latest() { gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>/dev/null || true; }
+          avant=$(latest)
+          # Brouillon d'abord : la version n'apparaît qu'une fois l'APK en place.
+          gh release create "android-v$version" --draft --latest=false --target "$GITHUB_SHA" --title "Cirrova Android $version" --notes-file notes.md "$apk"
+          gh release edit "android-v$version" --draft=false --latest=false
+          apres=$(latest)
+          if [ "$apres" != "$avant" ]; then
+            gh release edit "android-v$version" --prerelease
+            echo "::error::La dernière version pour PC était « $avant », GitHub donne maintenant « $apres ». La version Android est passée en préversion."; exit 1
+          fi

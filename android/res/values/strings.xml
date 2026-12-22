@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nom">Cirrova</string>
+    <string name="envoyer_vers">Envoyer vers Cirrova</string>
+    <!-- Remplacées dans la copie d'essai (tests/essayer.sh). -->
+    <string name="maj_api" translatable="false">https://api.github.com/repos/UniversalOverrun/cirrova</string>
+    <string name="maj_page" translatable="false">https://github.com/UniversalOverrun/cirrova</string>
+</resources>

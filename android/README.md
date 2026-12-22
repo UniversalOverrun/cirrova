@@ -1,0 +1,38 @@
+# Cirrova pour Android
+
+Ouvre sur un téléphone Android (10 et plus) les mêmes clouds que Cirrova pour Windows : mêmes buckets, même historique, mêmes verrous.
+
+## Installer
+
+1. Sur le téléphone, télécharge `Cirrova-Android-….apk` depuis la [page des versions](https://github.com/UniversalOverrun/cirrova/releases) :
+   prends la version « Cirrova Android » la plus récente.
+2. Touche le fichier. Android demande d'autoriser l'appli qui l'ouvre à « installer des applis inconnues » : autorise, puis « Installer ».
+   Si Play Protect affiche « Appli non reconnue », choisis « Plus de détails », puis « Installer quand même ».
+3. Si Cirrova est déjà installé, ne le désinstalle pas : la nouvelle version s'installe par-dessus et garde tes lecteurs, tes clés et tes réglages.
+4. Au premier lancement, ajoute ton lecteur : menu ⋮ > « Ajouter un lecteur », puis fournisseur, clés et bucket.
+
+## Utiliser
+
+- **Envoyer** : bouton « + », ou « Partager » depuis une autre appli > Cirrova. Les derniers dossiers utilisés sont proposés en premier.
+- **Ouvrir** : touche un fichier. S'il est modifié par une autre appli, il repart tout seul vers le cloud.
+- **Renommer, déplacer, supprimer, anciennes versions** : appui long.
+- **Corbeille, historique, état de la synchro, options** : menu ⋮.
+- Les lecteurs apparaissent aussi dans l'appli Fichiers d'Android et dans les sélecteurs de fichiers des autres applis.
+  « Mes fichiers » de Samsung n'affiche pas les clouds des autres applis.
+
+## Différences avec Windows
+
+- « Utilisé sur ce téléphone » veut dire : ouvert en écriture par une appli, ou modifié depuis moins de 5 minutes. Un document
+  seulement affiché n'est pas signalé aux PC.
+- Les verrous des autres sont relus quand Cirrova sert, et juste avant toute modification.
+- Une mise à jour automatique s'installe seule à partir d'Android 12 si Cirrova a le droit d'installer des applis. Sinon, ou si
+  Android demande une confirmation, elle est proposée dans une notification. Android choisit le moment exact dans la plage.
+
+## Fabriquer
+
+Avec le SDK Android (sans Gradle ni bibliothèque) : `CLE=ma-cle.jks MDP=… android/construire.sh Cirrova.apk`.
+Les essais sont dans `tests/` : `essayer.sh` pilote un émulateur et un PC simulé qui partagent un cloud S3 local.
+
+Pour publier : augmente `versionName` et `versionCode` dans `AndroidManifest.xml`, complète `NOUVEAUTES.md`, puis, dans l'onglet
+Actions > Cirrova Android, clique « Run workflow ». La publication utilise les secrets `CLE_ANDROID` (fichier de clé en base64) et
+`MDP_ANDROID`. Une version signée avec une autre clé ne pourrait pas remplacer celles déjà installées : elle est refusée.

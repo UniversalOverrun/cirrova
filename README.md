@@ -47,6 +47,11 @@ Chaque annonce de version est signée. Cirrova refuse une version dont la signat
 - Icônes d'état dans l'Explorateur, en option.
 - Les envois interrompus reprennent au prochain démarrage.
 
+## Téléphone Android
+
+Cirrova existe aussi pour Android : mêmes lecteurs, même historique, mêmes verrous. Télécharge la version « Cirrova Android » la plus
+récente sur la [page des versions](https://github.com/UniversalOverrun/cirrova/releases). Installation et différences : [android/README.md](android/README.md).
+
 ## Où sont les choses
 
 - Appli : `%LOCALAPPDATA%\Programs\Cirrova`, sauf si tu as choisi un autre dossier
