@@ -57,8 +57,10 @@ jobs:
       - name: Téléphone simulé
         env:
           IMAGE: system-images;android-${{ matrix.android }};google_apis;x86_64
+          ANDROID_AVD_HOME: ${{ runner.temp }}/avd
         run: |
           sudo chmod 666 /dev/kvm
+          mkdir -p "$ANDROID_AVD_HOME"
           sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
           yes | "$sdk/sdkmanager" --install "$IMAGE" emulator platform-tools >/dev/null
           echo no | "$sdk/avdmanager" create avd -n essai -k "$IMAGE" -d pixel_5 >/dev/null
