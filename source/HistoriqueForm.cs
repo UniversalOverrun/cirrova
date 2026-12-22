@@ -84,21 +84,20 @@ public sealed class HistoriqueForm : Form
                 erreurEnvoi = await Journal.PublierAsync(cnx);
                 erreurRecup = await Journal.RecupererTousAsync(cnx);
             }
-            _tous = await Task.Run(() => Journal.Lire(cnx, tous, jours));
+            _tous = await Journal.LireAsync(cnx, tous, jours);
             Afficher();
             if (erreurRecup != null) _etat.Text += " (historique des autres PC indisponible)";
-            _diag.Text = tous ? Diagnostic(cnx, erreurEnvoi, erreurRecup) : "";
+            _diag.Text = tous ? await DiagnosticAsync(cnx, erreurEnvoi, erreurRecup) : "";
         }
         catch (Exception ex) { _etat.Text = "Erreur : " + ex.Message; }
     }
 
     /// <summary>Explique d'où vient l'historique partagé : utile quand un PC n'y apparaît pas.</summary>
-    private static string Diagnostic(Connexion cnx, string? erreurEnvoi, string? erreurRecup)
+    private static async Task<string> DiagnosticAsync(Connexion cnx, string? erreurEnvoi, string? erreurRecup)
     {
-        if (cnx.Tous) return "Historique partagé indisponible en mode « tous les buckets » : seul ce PC est affiché.";
-        var pcs = Journal.PcPartages(cnx)
+        var pcs = (await Journal.PcPartagesAsync(cnx))
             .Select(p => $"{p.Pc} (dernier journal {p.Dernier:dd/MM HH:mm})").ToList();
-        var ligne1 = $"Bucket de l'historique : {cnx.BucketJournal} · ce PC : {Environment.MachineName} · " +
+        var ligne1 = $"Historique partagé par : {string.Join(", ", await Partage.BucketsAsync(cnx))} · ce PC : {Environment.MachineName} · " +
                      (erreurEnvoi == null ? "envoi de son historique OK" : "ENVOI IMPOSSIBLE : " + erreurEnvoi);
         var ligne2 = erreurRecup != null ? "Récupération impossible : " + erreurRecup
             : pcs.Count == 0 ? "Aucun PC trouvé dans l'historique partagé."

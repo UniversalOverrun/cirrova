@@ -64,6 +64,10 @@ public sealed class Montage : IDisposable
             "--fast-list",                 // index construit en quelques grosses requêtes (1 par 1000 fichiers)
             "--use-server-modtime",        // date du serveur : évite une requête par fichier pour sa date
             "--vfs-fast-fingerprint",
+            // Un dossier vide existe dans le bucket sous la forme d'un objet « dossier/ » de 0 octet. Sans cette option,
+            // rclone ne l'efface pas quand on supprime ou renomme le dossier : il revenait à la mise à jour de l'index.
+            // Un nouveau dossier vide est aussi enregistré dans le bucket, donc visible sur les autres PC.
+            "--s3-directory-markers",
             "--attr-timeout", "5s",
             "--vfs-write-back", "5s",
             // Rapidité des copies et des ouvertures (mémoire seulement, pas de disque en plus).
