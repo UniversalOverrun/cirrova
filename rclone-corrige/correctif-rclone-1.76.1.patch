@@ -397,7 +397,17 @@
  	f.mu.RLock()
 --- a/vfs/read_write.go
 +++ b/vfs/read_write.go
-@@ -66,7 +66,7 @@
+@@ -45,7 +45,8 @@
+ 	// get an item to represent this from the cache
+ 	item := d.vfs.cache.Item(f.CachePath())
+ 
+-	exists := f.exists() || (item.Exists() && !item.WrittenBack())
++	// A cache file which isn't waiting for upload is only a leftover
++	exists := f.exists() || (item.Exists() && !item.WrittenBack() && item.IsDirty())
+ 
+ 	// if O_CREATE and O_EXCL are set and if path already exists, then return EEXIST
+ 	if flags&(os.O_CREATE|os.O_EXCL) == os.O_CREATE|os.O_EXCL && exists {
+@@ -66,7 +67,7 @@
  			return nil, fmt.Errorf("cache open with O_TRUNC: failed to truncate: %w", err)
  		}
  		// we definitely need to write back the item even if we don't write to it
@@ -406,7 +416,7 @@
  	}
  
  	if !fh.readOnly() {
-@@ -86,6 +86,46 @@
+@@ -86,6 +87,46 @@
  	return (fh.flags & accessModeMask) == os.O_WRONLY
  }
  
@@ -453,7 +463,7 @@
  // openPending opens the file if there is a pending open
  //
  // call with the lock held
-@@ -95,14 +135,11 @@
+@@ -95,14 +136,11 @@
  	}
  	defer log.Trace(fh.logPrefix(), "")("err=%v", &err)
  
@@ -562,10 +572,14 @@
  	fs.Infof(name, "vfs cache: renamed in cache to %q", newName)
  	return nil
  }
-@@ -498,6 +538,34 @@
- 	return item.remove("file deleted")
- }
- 
+@@ -495,7 +535,68 @@
+ 	if item == nil {
+ 		return false
+ 	}
+-	return item.remove("file deleted")
++	return item.removeDeleted()
++}
++
 +// Forget removes name from the cache when its contents are known to be
 +// out of date, even if it is open. Any open handles carry on using the
 +// old contents.
@@ -594,9 +608,51 @@
 +	item.finishReplaced()
 +}
 +
++// setAside moves the cache file of an abandoned item out of the cache, to
++// vfsSetAside in the cache directory, so its name can be used again. Its
++// contents may not exist anywhere else so they are never deleted.
++func (c *Cache) setAside(item *Item) {
++	name := item.GetName()
++	item.mu.Lock()
++	defer item.mu.Unlock()
++	osPath := c.toOSPath(name)
++	fi, err := os.Stat(osPath)
++	if err != nil {
++		fs.Errorf(name, "vfs cache: failed to read abandoned cache file: %v", err)
++		return
++	}
++	if fi.Size() == 0 {
++		item._removeFile("abandoned and empty")
++	} else {
++		dir := file.UNCPath(filepath.Join(config.GetCacheDir(), "vfsSetAside", time.Now().Format("20060102-150405.000000000")))
++		aside := filepath.Join(dir, filepath.Base(osPath))
++		if err = createDir(dir); err == nil {
++			err = file.Rename(osPath, aside)
++		}
++		if err != nil {
++			fs.Errorf(name, "vfs cache: failed to set abandoned cache file aside: %v", err)
++			return // keep it as it is until the next start
++		}
++		fs.Logf(name, "vfs cache: file was never uploaded and is not in use, moved to %q", aside)
++	}
++	item._removeMeta("abandoned")
++	c.mu.Lock()
++	delete(c.item, name)
++	c.mu.Unlock()
+ }
+ 
  // SetModTime should be called to set the modification time of the cache file
- func (c *Cache) SetModTime(name string, modTime time.Time) {
- 	item, _ := c.get(name)
+@@ -548,6 +649,10 @@
+ 			}
+ 			item, found := c.get(name)
+ 			if !found {
++				if item.abandoned() {
++					c.setAside(item)
++					return nil
++				}
+ 				err := item.reload(ctx)
+ 				if err != nil {
+ 					fs.Errorf(name, "vfs cache: failed to reload item: %v", err)
 --- a/vfs/vfscache/item.go
 +++ b/vfs/vfscache/item.go
 @@ -70,6 +70,7 @@
@@ -687,7 +743,36 @@
  		fs.Infof(item.name, "vfs cache: queuing for upload in %v", item.c.opt.WriteBack)
  		if syncWriteBack {
  			// do synchronous writeback
-@@ -953,6 +972,9 @@
+@@ -942,6 +961,28 @@
+ 	return nil
+ }
+ 
++// abandoned returns true if the item was left in the cache by a file which
++// was deleted while it was open: it is not waiting for upload and doesn't
++// come from the remote, so nothing would ever upload, list or remove it.
++func (item *Item) abandoned() bool {
++	item.mu.Lock()
++	defer item.mu.Unlock()
++	return !item.info.Dirty && item.info.Fingerprint == "" && item._exists()
++}
++
++// removeDeleted removes the item from the cache as its file was deleted.
++//
++// The item may still have open handles, which carry on using the open cache
++// file. It must never write files at its path again, as that would leave
++// behind an entry which is neither uploaded nor listed.
++func (item *Item) removeDeleted() (wasWriting bool) {
++	item.mu.Lock()
++	defer item.mu.Unlock()
++	wasWriting = item._remove("file deleted")
++	item.replaced = true
++	return wasWriting
++}
++
+ // WrittenBack checks to see if the item has been written back or not
+ func (item *Item) WrittenBack() bool {
+ 	item.mu.Lock()
+@@ -953,6 +994,9 @@
  //
  // call with lock held
  func (item *Item) _removeFile(reason string) {
@@ -697,7 +782,7 @@
  	osPath := item.c.toOSPath(item.name) // No locking in Cache
  	err := os.Remove(osPath)
  	if err != nil {
-@@ -968,6 +990,9 @@
+@@ -968,6 +1012,9 @@
  //
  // call with lock held
  func (item *Item) _removeMeta(reason string) {
@@ -707,7 +792,7 @@
  	osPathMeta := item.c.toOSPathMeta(item.name) // No locking in Cache
  	err := os.Remove(osPathMeta)
  	if err != nil {
-@@ -1050,6 +1075,11 @@
+@@ -1050,6 +1097,11 @@
  	item.mu.Lock()
  	defer item.mu.Unlock()
  
@@ -719,7 +804,7 @@
  	// The item is not being used now.  Just remove it instead of resetting it.
  	// Items in their grace period are treated as in-use; the cache
  	// cleaner will pick them up on the next pass.
-@@ -1269,6 +1299,14 @@
+@@ -1269,6 +1321,14 @@
  		return errors.New("no space left on device")
  	} */
  	fs.Debugf(nil, "vfs cache: looking for range=%+v in %+v - present %v", r, item.info.Rs, present)
@@ -734,7 +819,7 @@
  	item.mu.Unlock()
  	defer item.mu.Lock()
  	if present {
-@@ -1332,6 +1370,9 @@
+@@ -1332,6 +1392,9 @@
  //
  // call with lock held
  func (item *Item) _setModTime(modTime time.Time) {
@@ -744,7 +829,7 @@
  	fs.Debugf(item.name, "vfs cache: setting modification time to %v", modTime)
  	osPath := item.c.toOSPath(item.name) // No locking in Cache
  	err := os.Chtimes(osPath, modTime, modTime)
-@@ -1413,7 +1454,7 @@
+@@ -1413,7 +1476,7 @@
  	}
  
  	// Check to see if object has shrunk - if so don't read too much.
@@ -753,7 +838,7 @@
  		fs.Debugf(item.o, "Size has changed from %d to %d", item.info.Size, item.o.Size())
  		err = item._truncate(item.o.Size())
  		if err != nil {
-@@ -1559,11 +1600,22 @@
+@@ -1559,11 +1622,22 @@
  }
  
  // rename the item
@@ -776,7 +861,7 @@
  	// stop downloader
  	downloaders := item.downloaders
  	item.downloaders = nil
-@@ -1576,13 +1628,17 @@
+@@ -1576,13 +1650,17 @@
  	item.o = newObj
  	item._updateFingerprint()
  
@@ -801,7 +886,7 @@
  	}
  
  	item.mu.Unlock()
-@@ -1592,5 +1648,63 @@
+@@ -1592,5 +1670,63 @@
  		_ = downloaders.Close(nil)
  	}
  	item.c.writeback.Rename(id, newName)

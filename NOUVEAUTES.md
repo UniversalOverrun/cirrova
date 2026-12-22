@@ -1,5 +1,9 @@
 # Nouveautés de Cirrova
 
+## 0.4.3
+
+- Fichier « fantôme » : un fichier supprimé pendant qu'il était ouvert pouvait rester bloqué, absent du dossier mais refusé à la création (« existe déjà »). C'est corrigé. Une trace laissée par une ancienne version est mise de côté au démarrage dans le dossier `vfsSetAside` du cache, sans être effacée.
+
 ## 0.4.1
 
 - L'installateur permet de choisir le dossier d'installation. Un dossier protégé par Windows (Program Files) ou un lecteur réseau est refusé, car les mises à jour automatiques n'y marcheraient pas.
