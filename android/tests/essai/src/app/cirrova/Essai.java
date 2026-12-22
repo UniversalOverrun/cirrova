@@ -52,6 +52,8 @@ public final class Essai extends Instrumentation {
             e.printStackTrace(new PrintWriter(w));
             dire("ÉCHEC   " + w);
         }
+        // finish() tue l'appli aussitôt : les réglages doivent déjà être sur le disque.
+        for (String f : new String[]{"reglages", "cles", "journal-envoye"}) c.getSharedPreferences(f, Context.MODE_PRIVATE).edit().commit();
         Bundle r = new Bundle();
         r.putString(REPORT_KEY_STREAMRESULT, sortie + "\n");
         finish(Activity.RESULT_OK, r);

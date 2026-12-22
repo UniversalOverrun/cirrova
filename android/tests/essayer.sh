@@ -13,6 +13,8 @@ sdk=$(adb shell getprop ro.build.version.sdk | tr -d '\r')
 contient() { if grep -qxF -- "$2" <<<"$1"; then echo "ok      $2"; else echo "ÉCHEC   attendu : $2"; echo "$1"; echecs=$((echecs+1)); fi; }
 debut() { if grep -qF -- "$2" <<<"$1"; then echo "ok      $2…"; else echo "ÉCHEC   attendu : $2…"; echo "$1"; echecs=$((echecs+1)); fi; }
 absent() { if grep -q -- "$2" <<<"$1"; then echo "ÉCHEC   inattendu : $2"; echo "$1"; echecs=$((echecs+1)); else echo "ok      pas de « $2 »"; fi; }
+# Un autre appareil écrit dans le cloud (par S3 : rclone ne voit pas tout de suite un fichier posé dans son dossier).
+cloud() { echo "$2" | "$rclone" rcat "cnx:$1"; }
 fichier() { local r; r=$(cat "$t/s3/$1" 2>/dev/null || echo ABSENT); if [ "$r" = "$2" ]; then echo "ok      $1 = $2"; else echo "ÉCHEC   $1 : « $r » au lieu de « $2 »"; echecs=$((echecs+1)); fi; }
 # tel CAS [nom valeur]… : un essai de tests/essai (Essai.java)
 tel() { local a="-e cas $1" r; shift; while [ $# -gt 0 ]; do a="$a -e $1 '$2'"; shift 2; done
@@ -69,17 +71,17 @@ contient "$b" "HISTORIQUE PC-A Ajouté docs/PC/note.txt"; contient "$b" "HISTORI
 [ ! -e "$t/s3/vide/.cirrova" ] && echo "ok      bucket inutilisé laissé intact" || { echo "ÉCHEC   .cirrova dans un bucket inutilisé"; echecs=$((echecs+1)); }
 
 echo "== Fichier utilisé sur le PC : lecture seule sur le téléphone"
-echo cloud >"$t/s3/docs/PC/note.txt"
+cloud docs/PC/note.txt cloud
 contient "$(tel ouvrir fichiers docs/PC/note.txt)" "LU cloud"
-debut "$(tel ecrire fichiers docs/PC/note.txt)" "REFUSE docs/PC/note.txt"
-debut "$(tel supprimer fichiers docs/PC/note.txt)" "REFUSE docs/PC/note.txt"
-debut "$(tel supprimer fichiers docs/PC/)" "REFUSE docs/PC/"
-debut "$(tel renommer de docs/PC/note.txt vers autre.txt)" "REFUSE docs/PC/note.txt"
+debut "$(tel ecrire fichiers docs/PC/note.txt)" "REFUSE docs/PC/note.txt : « note.txt » est utilisé sur PC-A"
+debut "$(tel supprimer fichiers docs/PC/note.txt)" "REFUSE docs/PC/note.txt : « note.txt » est utilisé sur PC-A"
+debut "$(tel supprimer fichiers docs/PC/)" "REFUSE docs/PC/ : « note.txt » est utilisé sur PC-A"
+debut "$(tel renommer de docs/PC/note.txt vers autre.txt)" "REFUSE docs/PC/note.txt : « note.txt » est utilisé sur PC-A"
 fichier docs/PC/note.txt cloud
 
 echo "== Le cloud a changé entre-temps : rien n'est écrasé"
 contient "$(tel ouvrir fichiers docs/note.txt)" "LU original"
-echo 'version du PC' >"$t/s3/docs/note.txt"
+cloud docs/note.txt 'version du PC'
 contient "$(tel ecrire fichiers docs/note.txt contenu telephone)" "FAIT docs/note.txt"
 fichier docs/note.txt 'version du PC'
 fichier "$(cd "$t/s3" && ls docs/note\ \(récupéré*.txt 2>/dev/null | head -1)" telephone
