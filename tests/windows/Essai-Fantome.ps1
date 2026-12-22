@@ -30,7 +30,9 @@ function Creer($nom) {
   try { $f = [IO.File]::Open("$Lettre\seau\$nom", 'CreateNew', 'ReadWrite', 'ReadWrite, Delete'); $f.WriteByte(66); $f.Dispose(); return $true }
   catch { Write-Host "      $($_.Exception.InnerException.Message)"; return $false }
 }
-function Trace($nom) { foreach ($d in 'vfs', 'vfsMeta') { $p = "$t\cache\$d\cnx\seau\$nom"; if (Test-Path $p) { Write-Host "      reste $d : $((Get-Item $p).Length) octets $(if ($d -eq 'vfsMeta') { (Get-Content $p -Raw) -replace '\s+', ' ' })" } } }
+# rclone ajoute parfois une empreinte au nom du dossier : cnx{xxxxx}
+function Cache($d) { (Get-ChildItem "$t\cache\$d" -Directory -Filter 'cnx*' | Select-Object -First 1).FullName + '\seau' }
+function Trace($nom) { foreach ($d in 'vfs', 'vfsMeta') { $p = "$(Cache $d)\$nom"; if (Test-Path $p) { Write-Host "      reste $d : $((Get-Item $p).Length) octets $(if ($d -eq 'vfsMeta') { (Get-Content $p -Raw) -replace '\s+', ' ' })" } } }
 
 $s3 = Start-Process $Rclone "serve s3 --addr 127.0.0.1:$Port `"$t\s3`"" -PassThru -WindowStyle Hidden -RedirectStandardError "$t\s3.log"
 try {
@@ -39,9 +41,9 @@ try {
   # « libre » : suppression simple. « tenu » : un programme (antivirus…) tient le fichier du cache pendant la suppression.
   foreach ($cas in 'libre', 'tenu') {
     $nom = "$cas.lock"
-    $f = New-Object IO.FileStream "$Lettre\seau\$nom", 'CreateNew', 'ReadWrite', 'ReadWrite, Delete', 4096, 'DeleteOnClose'
+    $f = New-Object IO.FileStream "$Lettre\seau\$nom", 'CreateNew', 'ReadWrite', 'ReadWrite, Delete', 4096, ([IO.FileOptions]::DeleteOnClose)
     $f.Write([byte[]](,65 * 77), 0, 77); $f.Flush($true)
-    $prise = if ($cas -eq 'tenu') { [IO.File]::Open("$t\cache\vfs\cnx\seau\$nom", 'Open', 'Read', 'ReadWrite') }
+    $prise = if ($cas -eq 'tenu') { [IO.File]::Open("$(Cache vfs)\$nom", 'Open', 'Read', 'ReadWrite') }
     $f.Dispose()
     Start-Sleep 2
     if ($prise) { $prise.Dispose() }
@@ -53,10 +55,10 @@ try {
 
   # Trace laissée par une ancienne version, et vrai fichier en attente d'envoi
   foreach ($x in @(@('fantome.lock', 'false'), @('attente.txt', 'true'))) {
-    New-Item -ItemType Directory -Force "$t\cache\vfs\cnx\seau", "$t\cache\vfsMeta\cnx\seau" | Out-Null
-    [IO.File]::WriteAllText("$t\cache\vfs\cnx\seau\$($x[0])", 'C' * 77)
+    New-Item -ItemType Directory -Force (Cache vfs), (Cache vfsMeta) | Out-Null
+    [IO.File]::WriteAllText("$(Cache vfs)\$($x[0])", 'C' * 77)
     $d = (Get-Date).ToString('o')
-    [IO.File]::WriteAllText("$t\cache\vfsMeta\cnx\seau\$($x[0])", "{`"ModTime`":`"$d`",`"ATime`":`"$d`",`"Size`":77,`"Rs`":null,`"Fingerprint`":`"`",`"Dirty`":$($x[1])}")
+    [IO.File]::WriteAllText("$(Cache vfsMeta)\$($x[0])", "{`"ModTime`":`"$d`",`"ATime`":`"$d`",`"Size`":77,`"Rs`":null,`"Fingerprint`":`"`",`"Dirty`":$($x[1])}")
   }
   Monter
   Start-Sleep 10
