@@ -1,7 +1,7 @@
 #!/bin/bash
 # Refabrique le rclone corrigé de Cirrova (Linux, Go 1.27.5 ; même empreinte à chaque fois).
 # Usage : ./construire.sh [dossier de sortie]
-# Tests : copier remplacement_test.go dans vfs/ des sources corrigées, puis « ZHC=0 go test ./vfs -run TestZ ».
+# Tests : copier les deux _test.go dans vfs/ des sources corrigées, puis « ZHC=0 go test ./vfs -run TestZ ».
 set -euo pipefail
 ici="$(cd "$(dirname "$0")" && pwd)"; sortie="$(mkdir -p "${1:-$ici}" && cd "${1:-$ici}" && pwd)"
 export GOTOOLCHAIN=go1.27.5

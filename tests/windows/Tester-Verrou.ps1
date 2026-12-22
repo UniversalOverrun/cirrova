@@ -37,6 +37,7 @@ try {
     $m = Start-Process $rclone ("mount cnx:seau $l --network-mode --vfs-cache-mode full --vfs-write-back 1s --dir-cache-time 8760h --use-server-modtime " +
         "--vfs-fast-fingerprint --attr-timeout 5s --cache-dir `"$t\cache`" --log-file `"$t\mount.log`" --log-level INFO") -PassThru -WindowStyle Hidden
     Verifie 'lecteur monté' (Attendre 30 { Test-Path "$l\" })
+    Verifie 'dossier du cache au nom fixe' ((Get-ChildItem "$t\cache\vfsMeta" -Name) -eq 'cnx')
     New-Item -ItemType Directory "$l\Dossier" | Out-Null
     [IO.File]::WriteAllText($f, 'original'); [IO.File]::WriteAllText("$l\Dossier\libre.txt", 'libre'); [IO.File]::WriteAllText("$l\Dossier\neuf.tmp", 'neuf')
     Start-Sleep 4

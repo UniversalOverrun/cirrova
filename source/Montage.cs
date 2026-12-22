@@ -207,13 +207,12 @@ public sealed class Montage : IDisposable
     /// <summary>Nombre de fichiers du cache pas encore envoyés au cloud (repris au prochain montage).</summary>
     public static int FichiersEnAttente(string dossierCache)
     {
-        var meta = Path.Combine(dossierCache, "vfsMeta");
-        if (!Directory.Exists(meta)) return 0;
         var n = 0;
         try
         {
-            foreach (var f in Directory.EnumerateFiles(meta, "*", SearchOption.AllDirectories))
+            foreach (var f in Recuperation.RacinesMeta(dossierCache).SelectMany(r => Directory.EnumerateFiles(r, "*", SearchOption.AllDirectories)))
             {
+                if (SuiviCache.EstTemporaire(Path.GetFileName(f))) continue;
                 try { if (System.Text.RegularExpressions.Regex.IsMatch(File.ReadAllText(f), "\"Dirty\"\\s*:\\s*true")) n++; }
                 catch (IOException) { }
             }

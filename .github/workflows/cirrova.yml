@@ -107,6 +107,20 @@ jobs:
         shell: powershell
         run: tests/windows/Tester-Cle.ps1
 
+  essai-passage:
+    needs: fabriquer
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: installateur
+          path: sortie
+      - name: Fichiers en attente depuis la 0.4.1 et la 0.4.2, puis verrou entre PC
+        shell: pwsh
+        run: tests/windows/Tester-Passage.ps1 (Get-Item sortie/*.exe).FullName
+
   essai-mise-a-jour:
     needs: fabriquer
     runs-on: windows-latest
@@ -130,7 +144,7 @@ jobs:
 
   publier:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
-    needs: [fabriquer, essai-partage, essai-rclone, essai-installateur, essai-mise-a-jour]
+    needs: [fabriquer, essai-partage, essai-rclone, essai-installateur, essai-passage, essai-mise-a-jour]
     runs-on: ubuntu-latest
     permissions:
       contents: write

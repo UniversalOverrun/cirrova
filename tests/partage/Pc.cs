@@ -1,5 +1,7 @@
 // Un « PC » du test de partage (voir tester.sh) : le vrai code de Cirrova, un vrai rclone, un cloud S3 local.
-//   Pc publier BUCKET FICHIER-OUVERT…   écrit un journal et un cache comme rclone, puis se signale aux autres
+// Le cache est rempli par un vrai rclone, lancé par tester.sh.
+//   Pc publier BUCKET FICHIER…          écrit un journal comme rclone, puis se signale aux autres avec ses fichiers utilisés
+//   Pc recuperer BUCKET                 envoie les fichiers oubliés dans un ancien dossier du cache
 //   Pc premier BUCKET                   garde ses fichiers ouverts 31 s, puis affiche ce qui est bloqué ici
 //   Pc lire BUCKET                      affiche ce que ce PC voit des autres
 using Cirrova;
@@ -20,15 +22,18 @@ if (args[0] == "publier")
     foreach (var f in args.Skip(2))
     {
         lignes.Add(Ligne(f, "Copied (new)"));
-        var meta = Path.Combine(c.CheminCache, "vfsMeta", "cnx", c.Tous || c.Multi ? f : $"{c.Bucket}/{f}");
-        Directory.CreateDirectory(Path.GetDirectoryName(meta)!);
-        File.WriteAllText(meta, "{\"Dirty\": true}");
     }
     File.WriteAllLines(Path.Combine(c.DossierJournal, $"{DateTime.Now:yyyy-MM-dd_HHmmss}.log"), lignes);
     suivi.Scanner();
     await verrous.TourAsync(true);
     await Presence.PublierAsync(c);
     Erreur("journal", await Journal.PublierAsync(c));
+}
+else if (args[0] == "recuperer")
+{
+    var (envoyes, echecs) = await Recuperation.TourAsync(c);
+    foreach (var e in envoyes) Console.WriteLine($"ENVOYE {e}");
+    foreach (var e in echecs) Console.WriteLine($"ECHEC {e}");
 }
 else if (args[0] == "premier")
 {
@@ -64,5 +69,5 @@ namespace Cirrova
         public static string? CheminRclone() => Environment.GetEnvironmentVariable("RCLONE_ESSAI");
         public static bool WinFspInstalle() => false;
     }
-    public static class RcloneCorrige { public static string? Chemin() => null; public static void Ecarter(string raison) { } }
+    public static class RcloneCorrige { public static string? Chemin() => Environment.GetEnvironmentVariable("RCLONE_CORRIGE"); public static void Ecarter(string raison) { } }
 }

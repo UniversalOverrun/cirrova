@@ -3,7 +3,10 @@
 ## 0.4.3
 
 - Un fichier utilisé sur un PC est maintenant bloqué en lecture seule sur les autres : il s'ouvre, mais ne peut être ni modifié, ni renommé, ni supprimé. Il se libère environ 40 secondes après la fermeture d'un document Office non modifié, et environ 5 minutes après le dernier envoi d'un fichier modifié. Options > « Verrou entre PC » pour désactiver.
+- Les documents ouverts dans Office et les fichiers modifiés n'étaient jamais signalés aux autres PC, et l'icône d'envoi ne s'affichait pas : Cirrova les cherchait au mauvais endroit du cache. C'est corrigé.
+- Fichiers en attente d'envoi : ils pouvaient rester dans le cache sans jamais partir après une mise à jour ou un changement de clé. Le dossier du cache garde maintenant le même nom, et les fichiers restés dans un ancien dossier sont envoyés au démarrage. Si le cloud a une version plus récente, elle n'est pas écrasée : l'autre est ajoutée à côté, avec « (récupéré …) » dans son nom.
 - Un fichier supprimé ou renommé ne garde plus son ancien nom verrouillé.
+- Fichier « fantôme » : un fichier supprimé pendant qu'il était ouvert pouvait rester bloqué, absent du dossier mais refusé à la création (« existe déjà »). C'est corrigé. Une trace laissée par une ancienne version est mise de côté au démarrage dans le dossier `vfsSetAside` du cache, sans être effacée.
 
 ## 0.4.2
 

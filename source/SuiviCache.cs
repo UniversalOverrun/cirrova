@@ -27,20 +27,21 @@ public sealed class SuiviCache
     /// <summary>Fichiers ouverts ou modifiés récemment sur ce PC (fichiers temporaires exclus).</summary>
     public HashSet<string> EnUtilisation { get; private set; } = new(StringComparer.Ordinal);
 
-    private string RacineMeta => Path.Combine(_c.CheminCache, "vfsMeta", "cnx");
-
     public void Scanner()
     {
-        var racine = RacineMeta;
         var vus = new HashSet<string>(StringComparer.Ordinal);
-        if (Directory.Exists(racine))
+        // Le rclone de Cirrova n'a qu'un dossier. Les anciens sont vidés par Recuperation ; le rclone officiel, lui,
+        // travaille dans un dossier à empreinte.
+        var racines = Recuperation.RacinesMeta(_c.CheminCache);
+        if (RcloneCorrige.Chemin() != null) racines.RemoveAll(r => Path.GetFileName(r) != Recuperation.DossierActuel);
+        foreach (var racine in racines)
         {
             try
             {
                 foreach (var f in Directory.EnumerateFiles(racine, "*", SearchOption.AllDirectories))
                 {
                     var rel = Path.GetRelativePath(racine, f).Replace('\\', '/');
-                    vus.Add(rel);
+                    if (!vus.Add(rel)) continue;
                     DateTime d;
                     try { d = File.GetLastWriteTimeUtc(f); } catch { continue; }
                     if (_meta.TryGetValue(rel, out var m) && m.Date == d) continue;
