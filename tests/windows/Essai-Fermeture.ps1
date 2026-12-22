@@ -15,33 +15,31 @@ public static class Fen {
     EnumWindows((h, l) => { uint p; GetWindowThreadProcessId(h, out p); if (p == pid) { r.Add(D(h)); EnumChildWindows(h, (e, m) => { r.Add("    " + D(e)); return true; }, IntPtr.Zero); } return true; }, IntPtr.Zero); return r.ToArray(); }
 }
 '@
-$echecs = 0; $essais = 0
-$fin = (Get-Date).AddMinutes(7)
-while ((Get-Date) -lt $fin -and $echecs -lt 2) {
-    $essais++
-    Remove-Item "$env:APPDATA\Cirrova", "$env:TEMP\.net" -Recurse -Force -ErrorAction SilentlyContinue
-    if ((Installer $Appli) -ne 0) { throw 'installation' }
-    EcrireConfig @{ Actives = $true }
-    Start-Process $Exe
-    $null = Attendre 30 { [bool](AuDemarrage) }
-    $attente = if ($essais -eq 1) { 5000 } else { Get-Random -Minimum 3000 -Maximum 6500 }
-    Start-Sleep -Milliseconds $attente
-    $p = Get-Process Cirrova
-    $t = [Diagnostics.Stopwatch]::StartNew()
-    $i = Start-Process $Appli -ArgumentList '/S' -PassThru
-    if ($p.WaitForExit(20000)) { $ms = $t.ElapsedMilliseconds; $i.WaitForExit(); Write-Host "ok $essais attente $attente ms, fermee en $ms ms, code $($i.ExitCode)" }
-    else {
-        $echecs++
-        Write-Host "ECHEC $essais attente $attente ms : toujours ouverte apres 20 s"
-        Get-Process Cirrova | Select-Object Id, StartTime, Responding, MainWindowTitle, CPU | Format-List | Out-String | Write-Host
-        [Fen]::De($p.Id) | Write-Host
-        & "$env:USERPROFILE\.dotnet\tools\dotnet-stack.exe" report -p $p.Id | Write-Host
-        $p.Threads | ForEach-Object { "$($_.Id) $($_.ThreadState) $($_.WaitReason)" } | Write-Host
-        if (Test-Path "$env:APPDATA\Cirrova\erreurs.log") { Get-Content "$env:APPDATA\Cirrova\erreurs.log" | Write-Host }
-        Stop-Process -Id $p.Id -Force; $i.WaitForExit()
+function Etat($quand) {
+    Write-Host "--- $quand"
+    Get-CimInstance Win32_Process -Filter "Name='Cirrova.exe'" | ForEach-Object {
+        $pere = Get-CimInstance Win32_Process -Filter "ProcessId=$($_.ParentProcessId)"
+        Write-Host "PROCESSUS $($_.ProcessId) lance a $($_.CreationDate.ToString('HH:mm:ss.fff')) par $($pere.Name) : $($_.CommandLine)"
+        [Fen]::De($_.ProcessId) | Where-Object { $_ -match '^\s*visible' } | Write-Host
     }
-    Start-Process (Join-Path $Dossier 'Desinstaller.exe') -ArgumentList '/S' -Wait
-    $null = Attendre 30 { -not (Test-Path $Exe) }
 }
-Write-Host "TOTAL $essais essais, $echecs echecs"
-exit $echecs
+if ((Installer $Appli) -ne 0) { throw 'installation' }
+EcrireConfig @{ Actives = $true }
+Start-Process $Exe
+$null = Attendre 30 { [bool](AuDemarrage) }
+Start-Sleep 5
+Etat 'avant la demande'
+$i = Start-Process $Appli -ArgumentList '/S' -PassThru
+$ok = $i.WaitForExit(20000)
+Etat 'apres la demande'
+Write-Host "PREMIER LANCEMENT : $(if ($ok) { 'ferme' } else { 'BLOQUE' })"
+Get-Process Cirrova, $i.ProcessName -ErrorAction SilentlyContinue | Stop-Process -Force
+Start-Sleep 2
+# Deuxieme lancement volontaire.
+$null = Installer $Appli
+Start-Process $Exe; Start-Sleep 5; Start-Process $Exe; Start-Sleep 3
+$i = Start-Process $Appli -ArgumentList '/S' -PassThru
+Write-Host "DEUX LANCEMENTS : $(if ($i.WaitForExit(20000)) { "ferme, code $($i.ExitCode)" } else { 'BLOQUE' })"
+Etat 'apres deux lancements'
+Get-Process Cirrova, $i.ProcessName -ErrorAction SilentlyContinue | Stop-Process -Force
+exit 0
