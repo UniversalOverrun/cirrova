@@ -70,6 +70,9 @@ jobs:
       - name: Remplacement par renommage sur un vrai lecteur
         shell: pwsh
         run: tests/windows/Tester-Rclone.ps1
+      - name: Dossiers vides supprimés, renommés et créés
+        shell: pwsh
+        run: tests/windows/Tester-Dossiers.ps1
 
   essai-installateur:
     needs: fabriquer

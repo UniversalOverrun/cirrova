@@ -1,5 +1,10 @@
 # Nouveautés de Cirrova
 
+## 0.4.2
+
+- Dossiers vides supprimés ou renommés qui revenaient au bout de quelques minutes : ils disparaissent maintenant aussi du cloud.
+- Un nouveau dossier vide est enregistré dans le cloud : il reste après un redémarrage et apparaît sur les autres PC. Mets à jour tous tes PC, car une version plus ancienne ne sait pas supprimer ces dossiers.
+
 ## 0.4.1
 
 - L'installateur permet de choisir le dossier d'installation. Un dossier protégé par Windows (Program Files) ou un lecteur réseau est refusé, car les mises à jour automatiques n'y marcheraient pas.
