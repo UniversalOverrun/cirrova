@@ -24,7 +24,7 @@ pc() { sudo env "PATH=$PATH" "DOTNET_ROOT=${DOTNET_ROOT:-}" "RCLONE_ESSAI=$rclon
 pc_utilise() { mkdir -p "$t/pc"/{config,tmp}
   "$rclone" serve webdav cnx: --addr 127.0.0.1:5591 --vfs-cache-mode full --vfs-write-back 1h --use-server-modtime --cache-dir "$t/pc/config/Cirrova/cache/lecteur1" >"$t/pc.log" 2>&1 & local p=$!
   curl -s --retry 20 --retry-connrefused --retry-delay 1 -o /dev/null http://127.0.0.1:5591/
-  for f in "$@"; do printf 'PC' | curl -sf -T - "http://127.0.0.1:5591/$f"; done; kill -9 $p; }
+  for f in "$@"; do curl -s -X MKCOL -o /dev/null "http://127.0.0.1:5591/$(dirname "$f")/"; printf 'PC' | curl -sf -T - "http://127.0.0.1:5591/$f"; done; kill -9 $p; }
 
 echo "== Fabrication"
 keytool -genkeypair -keystore "$t/a.jks" -alias cirrova -keyalg RSA -keysize 2048 -validity 100 -dname CN=Essai -storepass essai1 2>/dev/null
