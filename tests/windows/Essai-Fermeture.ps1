@@ -16,24 +16,32 @@ public static class Fen {
 }
 '@
 $echecs = 0; $essais = 0
-$fin = (Get-Date).AddMinutes(9)
-while ((Get-Date) -lt $fin -and $echecs -lt 3) {
+$fin = (Get-Date).AddMinutes(7)
+while ((Get-Date) -lt $fin -and $echecs -lt 2) {
     $essais++
+    Remove-Item "$env:APPDATA\Cirrova", "$env:TEMP\.net" -Recurse -Force -ErrorAction SilentlyContinue
+    if ((Installer $Appli) -ne 0) { throw 'installation' }
     EcrireConfig @{ Actives = $true }
-    $p = Start-Process $Appli -PassThru
-    $ev = $null
-    $null = Attendre 30 { [Threading.EventWaitHandle]::TryOpenExisting('Cirrova-demande-quitter', [ref]$script:ev) }
-    $attente = Get-Random -Minimum 0 -Maximum 7000
+    Start-Process $Exe
+    $null = Attendre 30 { [bool](AuDemarrage) }
+    $attente = if ($essais -eq 1) { 5000 } else { Get-Random -Minimum 3000 -Maximum 6500 }
     Start-Sleep -Milliseconds $attente
+    $p = Get-Process Cirrova
     $t = [Diagnostics.Stopwatch]::StartNew()
-    $null = $script:ev.Set(); $script:ev.Dispose()
-    if ($p.WaitForExit(20000)) { Write-Host "ok $essais attente $attente ms, fermee en $($t.ElapsedMilliseconds) ms"; continue }
-    $echecs++
-    Write-Host "ECHEC $essais attente $attente ms : toujours ouverte apres 20 s"
-    [Fen]::De($p.Id) | Write-Host
-    & "$env:USERPROFILE\.dotnet\tools\dotnet-stack.exe" report -p $p.Id | Write-Host
-    if (Test-Path "$env:APPDATA\Cirrova\erreurs.log") { Get-Content "$env:APPDATA\Cirrova\erreurs.log" | Write-Host }
-    Stop-Process -Id $p.Id -Force; Start-Sleep 1
+    $i = Start-Process $Appli -ArgumentList '/S' -PassThru
+    if ($p.WaitForExit(20000)) { $ms = $t.ElapsedMilliseconds; $i.WaitForExit(); Write-Host "ok $essais attente $attente ms, fermee en $ms ms, code $($i.ExitCode)" }
+    else {
+        $echecs++
+        Write-Host "ECHEC $essais attente $attente ms : toujours ouverte apres 20 s"
+        Get-Process Cirrova | Select-Object Id, StartTime, Responding, MainWindowTitle, CPU | Format-List | Out-String | Write-Host
+        [Fen]::De($p.Id) | Write-Host
+        & "$env:USERPROFILE\.dotnet\tools\dotnet-stack.exe" report -p $p.Id | Write-Host
+        $p.Threads | ForEach-Object { "$($_.Id) $($_.ThreadState) $($_.WaitReason)" } | Write-Host
+        if (Test-Path "$env:APPDATA\Cirrova\erreurs.log") { Get-Content "$env:APPDATA\Cirrova\erreurs.log" | Write-Host }
+        Stop-Process -Id $p.Id -Force; $i.WaitForExit()
+    }
+    Start-Process (Join-Path $Dossier 'Desinstaller.exe') -ArgumentList '/S' -Wait
+    $null = Attendre 30 { -not (Test-Path $Exe) }
 }
 Write-Host "TOTAL $essais essais, $echecs echecs"
 exit $echecs
