@@ -1,0 +1,140 @@
+# À chaque envoi de code : tests, fabrication de l'installateur, essai sur un vrai Windows.
+# Pour publier : onglet Actions > Cirrova > bouton « Run workflow ». Même chose, puis publication signée de la version
+# écrite dans source/Cirrova.csproj. Les PC installés la reçoivent seuls.
+name: Cirrova
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  fabriquer:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 8.0.x
+      - name: Outils
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq nsis
+      - name: Version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' source/Cirrova.csproj)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$version" >/dev/null 2>&1; then
+            echo "::error::La version $version est déjà publiée : augmente <Version> dans source/Cirrova.csproj."; exit 1
+          fi
+      - name: Tests unitaires
+        run: |
+          mkdir -p essai && cd essai
+          openssl ecparam -name prime256v1 -genkey -noout | openssl pkcs8 -topk8 -nocrypt -out privee.pem
+          openssl pkey -in privee.pem -pubout -out publique.pem
+          echo test > Cirrova-Installateur-9.9.9.exe
+          python3 ../outils/annonce.py 9.9.9 Cirrova-Installateur-9.9.9.exe privee.pem publique.pem annonce.json
+          dotnet run --project ../tests/unitaires -- "$PWD/annonce.json" "$PWD/publique.pem"
+      - name: Installateur
+        run: |
+          outils/fabriquer.sh "${{ steps.version.outputs.version }}" sortie
+      - name: Deux copies d'essai qui se mettent à jour l'une vers l'autre
+        run: |
+          options="-p:TestMaj=true -p:ClePublique=$PWD/essai/publique.pem -p:EnableCompressionInSingleFile=false"
+          outils/fabriquer.sh 0.4.90 essai-maj/ancienne $options
+          outils/fabriquer.sh 0.4.91 essai-maj/site/releases/download/v0.4.91 $options
+          mkdir -p essai-maj/site/releases/latest/download
+          python3 outils/annonce.py 0.4.91 essai-maj/site/releases/download/v0.4.91/Cirrova-Installateur-0.4.91.exe \
+            essai/privee.pem essai/publique.pem essai-maj/site/releases/latest/download/version.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installateur
+          path: sortie
+          retention-days: 7
+      - uses: actions/upload-artifact@v7
+        with:
+          name: essai-maj
+          path: essai-maj
+          retention-days: 1
+
+  essai-rclone:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Remplacement par renommage sur un vrai lecteur
+        shell: pwsh
+        run: tests/windows/Tester-Rclone.ps1
+
+  essai-installateur:
+    needs: fabriquer
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: installateur
+          path: sortie
+      - name: Installer, réinstaller appli ouverte, désinstaller
+        shell: pwsh
+        run: tests/windows/Tester-Installateur.ps1 (Get-Item sortie/*.exe).FullName
+      - name: Script de création de la clé (Windows PowerShell 5.1)
+        shell: powershell
+        run: tests/windows/Tester-Cle.ps1
+
+  essai-mise-a-jour:
+    needs: fabriquer
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: essai-maj
+          path: essai-maj
+      - name: Mise à jour automatique de bout en bout
+        shell: pwsh
+        run: tests/windows/Tester-MiseAJour.ps1 (Resolve-Path essai-maj).Path
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: captures
+          path: captures
+          if-no-files-found: ignore
+          retention-days: 7
+
+  publier:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    needs: [fabriquer, essai-rclone, essai-installateur, essai-mise-a-jour]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: installateur
+          path: sortie
+      - name: Signer l'annonce et publier
+        env:
+          CLE: ${{ secrets.CLE_MISE_A_JOUR }}
+          GH_TOKEN: ${{ github.token }}
+          version: ${{ needs.fabriquer.outputs.version }}
+        run: |
+          [ -n "$CLE" ] || { echo "::error::Le secret CLE_MISE_A_JOUR manque dans les réglages du dépôt."; exit 1; }
+          umask 077
+          cle="$RUNNER_TEMP/cle.pem"
+          trap 'rm -f "$cle"' EXIT
+          { echo "-----BEGIN PRIVATE KEY-----"; printf '%s' "$CLE" | tr -d '[:space:]' | fold -w 64; echo; echo "-----END PRIVATE KEY-----"; } > "$cle"
+          python3 outils/annonce.py "$version" "sortie/Cirrova-Installateur-$version.exe" "$cle" source/cle-publique.pem sortie/version.json
+          awk -v v="## $version" 'index($0, "## ")==1 { dans = ($0 == v); next } dans' NOUVEAUTES.md > notes.md
+          # Brouillon d'abord : la version n'apparaît qu'une fois les deux fichiers en place.
+          gh release create "v$version" --draft --target "$GITHUB_SHA" --title "Cirrova $version" --notes-file notes.md \
+            "sortie/Cirrova-Installateur-$version.exe" sortie/version.json
+          gh release edit "v$version" --draft=false --latest

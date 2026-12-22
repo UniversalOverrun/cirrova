@@ -1,0 +1,63 @@
+# Cirrova
+
+Cirrova affiche un ou plusieurs clouds compatibles S3 (OVHcloud, Storj, Wasabi, Scaleway…) comme des lecteurs
+dans « Ce PC », sous Windows 10 et 11 (64 bits). Chaque lecteur a sa lettre, son nom, son bucket et ses propres clés.
+
+## Installer
+
+1. Télécharge `Cirrova-Installateur-….exe` depuis la [dernière version](https://github.com/UniversalOverrun/cirrova-windows/releases/latest).
+2. Lance-le. Windows peut afficher « Windows a protégé votre ordinateur », car l'installateur n'a pas de certificat
+   d'éditeur payant : clique « Informations complémentaires », puis « Exécuter quand même ».
+3. Accepte la demande d'autorisation si elle apparaît. Elle sert une seule fois, à installer le pilote
+   [WinFsp](https://winfsp.dev/) ou à retirer une version de Cirrova d'avant l'installateur.
+4. Au premier lancement, ajoute ton lecteur : fournisseur, clés, bucket et lettre.
+
+Si Cirrova est déjà installé, tes lecteurs, tes clés et ton cache sont conservés.
+
+Pour désinstaller : Paramètres de Windows > Applications. Tes fichiers dans le cloud ne sont jamais touchés.
+
+## Mises à jour
+
+Cirrova cherche les nouvelles versions sur cette page et les installe seul, sans demande d'administrateur.
+Clic droit sur l'icône près de l'horloge > Options > « Mises à jour… » pour :
+
+- activer ou désactiver les mises à jour automatiques ;
+- les autoriser à tout moment, ou seulement certains jours et dans une ou plusieurs plages horaires
+  (une plage peut passer minuit, par exemple de 22:00 à 06:00) ;
+- rechercher une version tout de suite, même hors des plages.
+
+Le PC doit être allumé et Cirrova lancé pendant la plage. Une mise à jour automatique attend la fin des envois
+et des fichiers en cours d'utilisation, prévient 60 secondes avant, et peut être reportée de 4 heures.
+Les lecteurs sont coupés quelques secondes, puis reviennent.
+
+Chaque annonce de version est signée. Cirrova refuse une version dont la signature ou l'empreinte ne correspond pas.
+
+## Fonctions
+
+- Historique de synchro commun à tes PC, corbeille du cloud et anciennes versions des fichiers (avec le versioning
+  activé sur le bucket).
+- Avertissement quand un fichier est ouvert ou modifié sur un autre PC. C'est un avertissement, pas un blocage :
+  le dernier enregistrement gagne.
+- Icônes d'état dans l'Explorateur, en option.
+- Les envois interrompus reprennent au prochain démarrage.
+
+## Où sont les choses
+
+- Appli : `%LOCALAPPDATA%\Programs\Cirrova`
+- Réglages et journaux : `%APPDATA%\Cirrova`
+- Clés : Gestionnaire d'identification de Windows, une entrée par lecteur (`Cirrova:S3:…`)
+- Dans chaque bucket : un dossier interne `.cirrova` (historique, verrous, fiche de chaque PC), masqué dans le lecteur
+
+## Fabriquer
+
+Sous Linux, avec le SDK .NET 8 de Microsoft et NSIS : `outils/fabriquer.sh 0.4.0 sortie`.
+GitHub Actions fait la même chose à chaque envoi de code et essaie l'installateur sur Windows.
+
+Pour publier : augmente `<Version>` dans `source/Cirrova.csproj`, complète `NOUVEAUTES.md`, puis, dans l'onglet
+Actions > Cirrova, clique « Run workflow ». La publication utilise le secret `CLE_MISE_A_JOUR`, qui va avec
+`source/cle-publique.pem`.
+
+## Logiciels utilisés
+
+[rclone](https://rclone.org/) et [WinFsp - Windows File System Proxy](https://github.com/winfsp/winfsp),
+Copyright (C) Bill Zissimopoulos. Voir `installateur/LICENCES-TIERS.txt`.

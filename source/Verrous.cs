@@ -1,0 +1,206 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+
+namespace Cirrova;
+
+/// <summary>Un fichier signalé « en cours d'utilisation » par un PC.</summary>
+public sealed record Verrou(string Fichier, string PC, string Utilisateur, DateTime Depuis, DateTime Expire, string Cle)
+{
+    public bool Valide => Expire > DateTime.UtcNow;
+}
+
+/// <summary>Fiche d'un PC dans un bucket : tous les fichiers qu'il utilise en ce moment.</summary>
+public sealed record FicheVerrous(string PC, string Utilisateur, string Cle, DateTime MisAJour, DateTime Expire, List<FicheVerrous.Ligne> Fichiers)
+{
+    public sealed record Ligne(string Fichier, DateTime Depuis);
+}
+
+/// <summary>
+/// Verrou entre PC (indicatif). Quand un fichier est ouvert dans Office/LibreOffice ou modifié sur ce PC, l'appli
+/// l'inscrit dans la fiche de ce PC (.cirrova/verrous/NOM-DU-PC.json du bucket), renouvelée toutes les 2 minutes.
+/// Les autres PC lisent ces fiches : cadenas dans l'Explorateur, alerte si on ouvre ou modifie le même fichier.
+/// Une fiche non renouvelée (PC éteint, plantage) expire après 10 minutes.
+/// Rien n'est bloqué : Windows ne permet pas d'interdire l'ouverture d'un fichier d'un lecteur rclone,
+/// et le versioning garde toujours la version écrasée.
+/// </summary>
+public sealed class GestionVerrous
+{
+    private static readonly TimeSpan Duree = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan Renouvellement = TimeSpan.FromMinutes(2);
+    private const int MaxFichiers = 500;
+
+    private readonly Connexion _c;
+    private readonly SuiviCache _suivi;
+    private readonly Dictionary<string, DateTime> _depuis = new(StringComparer.Ordinal);       // fichier → début d'utilisation
+    private readonly Dictionary<string, (string Signature, DateTime Quand)> _publie = new(StringComparer.Ordinal); // bucket → dernière fiche envoyée
+    private readonly HashSet<string> _alertes = new(StringComparer.Ordinal);
+    private DateTime _derniereLecture = DateTime.MinValue;
+    private int _enCours;
+
+    public GestionVerrous(Connexion c, SuiviCache suivi) => (_c, _suivi) = (c, suivi);
+
+    /// <summary>Fichiers utilisés par d'autres PC (verrous valides).</summary>
+    public IReadOnlyList<Verrou> Autres { get; private set; } = Array.Empty<Verrou>();
+    /// <summary>Fichiers que ce PC signale aux autres.</summary>
+    public IReadOnlyCollection<string> Miens => _depuis.Keys.ToList();
+    public string? DerniereErreur { get; private set; }
+
+    /// <summary>Message à afficher en bulle (conflit possible).</summary>
+    public event Action<string>? Alerte;
+
+    public bool Actif => !_c.Tous;
+
+    private string DossierLocal => Config.Sous(Path.Combine("verrous", _c.Id));
+    private static string Distant(string bucket) => $"cnx:{bucket}/{Montage.DossierInterne}/verrous";
+    private static string NomFiche => NomSur(Environment.MachineName) + ".json";
+    private static string NomSur(string s) => string.Concat(s.Select(ch => char.IsLetterOrDigit(ch) || ch is '-' or '_' ? ch : '_'));
+
+    /// <summary>Un passage : met à jour la fiche de ce PC si besoin, puis relit celles des autres.</summary>
+    public async Task TourAsync(bool verrouActif)
+    {
+        if (!Actif || Interlocked.Exchange(ref _enCours, 1) == 1) return;
+        try
+        {
+            var utilises = verrouActif ? _suivi.EnUtilisation.Take(MaxFichiers).ToHashSet(StringComparer.Ordinal) : new();
+            var maintenant = DateTime.UtcNow;
+            var nouveaux = utilises.Where(f => !_depuis.ContainsKey(f)).ToList();
+            foreach (var f in nouveaux) _depuis[f] = maintenant;
+            foreach (var f in _depuis.Keys.Where(f => !utilises.Contains(f)).ToList()) _depuis.Remove(f);
+
+            await PublierAsync(maintenant);
+
+            foreach (var f in nouveaux)
+                if (Autres.FirstOrDefault(v => v.Fichier == f) is { } autre) Prevenir(autre);
+
+            if (!verrouActif) { Autres = Array.Empty<Verrou>(); return; }
+            var periode = TimeSpan.FromSeconds(Math.Max(_c.RafraichissementSecondes, 30));
+            if (maintenant - _derniereLecture < periode) return;
+            _derniereLecture = maintenant;
+            await LireAutresAsync();
+            foreach (var v in Autres.Where(v => utilises.Contains(v.Fichier))) Prevenir(v);
+        }
+        catch (Exception e) { DerniereErreur = e.Message; }
+        finally { Interlocked.Exchange(ref _enCours, 0); }
+    }
+
+    /// <summary>Envoie (ou retire) la fiche de ce PC dans chaque bucket, seulement si elle a changé ou doit être renouvelée.</summary>
+    private async Task PublierAsync(DateTime maintenant)
+    {
+        foreach (var b in _c.BucketsConnus)
+        {
+            var lignes = _depuis.Where(kv => kv.Key.StartsWith(b + "/", StringComparison.Ordinal))
+                .OrderBy(kv => kv.Key, StringComparer.Ordinal)
+                .Select(kv => new FicheVerrous.Ligne(kv.Key, kv.Value)).ToList();
+            var signature = string.Join("\n", lignes.Select(l => l.Fichier));
+            var deja = _publie.TryGetValue(b, out var p);
+            if (lignes.Count == 0)
+            {
+                if (!deja) continue;
+                var (code, _) = await Rclone.ExecuterAsync(_c, "deletefile", $"{Distant(b)}/{NomFiche}", "--retries", "1");
+                _publie.Remove(b);
+                continue;
+            }
+            if (deja && p.Signature == signature && maintenant - p.Quand < Renouvellement) continue;
+
+            var fiche = new FicheVerrous(Environment.MachineName, Environment.UserName, Presence.SuffixeCle(_c), maintenant, maintenant + Duree, lignes);
+            var temp = Path.Combine(Path.GetTempPath(), $"Cirrova-verrous-{_c.Id}-{NomSur(b)}.json");
+            await File.WriteAllTextAsync(temp, JsonSerializer.Serialize(fiche));
+            try
+            {
+                var (code, err) = await Rclone.ExecuterAsync(_c, "copyto", temp, $"{Distant(b)}/{NomFiche}", "--retries", "1", "--low-level-retries", "2");
+                DerniereErreur = code == 0 ? null : err;
+                if (code == 0) _publie[b] = (signature, maintenant);
+            }
+            finally { try { File.Delete(temp); } catch { } }
+        }
+    }
+
+    private void Prevenir(Verrou v)
+    {
+        var cle = $"{v.Fichier}|{v.PC}|{v.Depuis:O}";
+        if (!_alertes.Add(cle)) return;
+        var nom = v.Fichier[(v.Fichier.LastIndexOf('/') + 1)..];
+        Alerte?.Invoke($"« {nom} » est aussi ouvert sur {v.PC} (depuis {v.Depuis.ToLocalTime():HH:mm}).\n" +
+                       "Si vous enregistrez tous les deux, le dernier enregistrement gagne ; l'autre version restera dans « Anciennes versions ».");
+    }
+
+    /// <summary>Recopie les fiches des PC (seules celles qui ont changé sont téléchargées) et les lit.</summary>
+    private async Task LireAutresAsync()
+    {
+        var liste = new List<Verrou>();
+        foreach (var b in _c.BucketsConnus)
+        {
+            var local = Path.Combine(DossierLocal, NomSur(b));
+            Directory.CreateDirectory(local);
+            var (code, err) = await Rclone.ExecuterAsync(_c, "sync", Distant(b), local, "--include", "*.json", "--retries", "1");
+            if (code != 0 && !err.Contains("not found", StringComparison.OrdinalIgnoreCase)) { DerniereErreur = err; continue; }
+            if (code != 0) foreach (var f in Directory.GetFiles(local)) try { File.Delete(f); } catch { }
+            foreach (var f in Directory.GetFiles(local, "*.json"))
+            {
+                try
+                {
+                    var fiche = JsonSerializer.Deserialize<FicheVerrous>(await File.ReadAllTextAsync(f));
+                    if (fiche == null || fiche.Expire <= DateTime.UtcNow ||
+                        string.Equals(fiche.PC, Environment.MachineName, StringComparison.OrdinalIgnoreCase)) continue;
+                    liste.AddRange(fiche.Fichiers.Select(l => new Verrou(l.Fichier, fiche.PC, fiche.Utilisateur, l.Depuis, fiche.Expire, fiche.Cle)));
+                }
+                catch (Exception e) when (e is IOException or JsonException) { }
+            }
+        }
+        Autres = liste.OrderBy(v => v.Fichier).ToList();
+    }
+
+    /// <summary>Retire la fiche de ce PC (démontage, arrêt de l'appli).</summary>
+    public async Task ToutRetirerAsync()
+    {
+        _depuis.Clear();
+        try { await PublierAsync(DateTime.UtcNow); } catch { }
+    }
+}
+
+/// <summary>
+/// Fiche de chaque PC dans le cloud (.cirrova/pc/NOM.json) : version de l'appli, fin de la clé utilisée,
+/// dernière activité. Sert à la fenêtre d'état (quels PC, quelle version, quelle clé). Ne bloque jamais rien,
+/// que tous les PC aient la même clé ou une clé chacun.
+/// </summary>
+public static class Presence
+{
+    public sealed record FichePc(string PC, string Utilisateur, string Version, string Cle, DateTime Vu);
+
+    public static string VersionAppli =>
+        typeof(Presence).Assembly.GetName().Version is { } v ? $"{v.Major}.{v.Minor}.{v.Build}" : "?";
+
+    /// <summary>Les 4 derniers caractères de la clé d'accès (jamais la clé secrète) : suffisant pour la reconnaître.</summary>
+    public static string SuffixeCle(Connexion c)
+    {
+        var cle = Identifiants.Lire(c.Cible)?.CleAcces ?? "";
+        return cle.Length >= 4 ? "…" + cle[^4..] : "?";
+    }
+
+    private static string Distant(Connexion c) => $"cnx:{c.BucketJournal}/{Montage.DossierInterne}/pc";
+
+    public static async Task PublierAsync(Connexion c)
+    {
+        if (c.BucketJournal == null) return;
+        var fiche = new FichePc(Environment.MachineName, Environment.UserName, VersionAppli, SuffixeCle(c), DateTime.UtcNow);
+        var temp = Path.Combine(Path.GetTempPath(), $"Cirrova-pc-{c.Id}.json");
+        await File.WriteAllTextAsync(temp, JsonSerializer.Serialize(fiche));
+        try { await Rclone.ExecuterAsync(c, "copyto", temp, $"{Distant(c)}/{Environment.MachineName}.json", "--retries", "1"); }
+        finally { try { File.Delete(temp); } catch { } }
+    }
+
+    public static async Task<List<FichePc>> LireAsync(Connexion c)
+    {
+        var res = new List<FichePc>();
+        if (c.BucketJournal == null) return res;
+        var local = Config.Sous(Path.Combine("pc", c.Id));
+        await Rclone.ExecuterAsync(c, "sync", Distant(c), local, "--include", "*.json", "--retries", "1");
+        foreach (var f in Directory.GetFiles(local, "*.json"))
+        {
+            try { if (JsonSerializer.Deserialize<FichePc>(await File.ReadAllTextAsync(f)) is { } p) res.Add(p); }
+            catch (Exception e) when (e is IOException or JsonException) { }
+        }
+        return res.OrderBy(p => p.PC, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+}

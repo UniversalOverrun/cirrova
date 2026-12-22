@@ -1,0 +1,10 @@
+# Nouveautés de Cirrova
+
+## 0.4.0
+
+- Un vrai installateur : un seul fichier à lancer, sans droits administrateur sauf pour le pilote WinFsp. Désinstallation depuis les Paramètres de Windows.
+- Mises à jour automatiques depuis GitHub. Chaque version est signée et vérifiée avant d'être installée.
+- Options > « Mises à jour… » : activer ou désactiver, choisir les jours et une ou plusieurs plages horaires.
+- Une mise à jour attend la fin des envois, prévient 60 secondes avant, et peut être reportée de 4 heures.
+- Fichiers vidés à 0 octet ou revenus à une ancienne version : Cirrova contient maintenant un rclone corrigé. Remplacer un fichier par renommage n'est plus perdu. Si un autre programme tient l'original ouvert, Windows refuse le remplacement et l'original reste intact.
+- Fichiers supprimés qui revenaient : une liste du cloud commencée avant une suppression ne peut plus l'annuler.

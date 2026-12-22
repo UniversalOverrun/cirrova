@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Cirrova</RootNamespace>
+    <AssemblyName>Cirrova</AssemblyName>
+    <Version>0.4.0</Version>
+    <Product>Cirrova</Product>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <ClePublique Condition="'$(ClePublique)' == ''">cle-publique.pem</ClePublique>
+    <DefineConstants Condition="'$(TestMaj)' == 'true'">$(DefineConstants);TEST_MAJ</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="overlay\**" />
+    <EmbeddedResource Include="overlay\CirrovaOverlay.dll" LogicalName="CirrovaOverlay.dll" />
+    <EmbeddedResource Include="rclone\rclone-corrige.exe.gz" LogicalName="rclone-corrige.exe.gz" />
+    <EmbeddedResource Include="overlay\verrou.ico" LogicalName="verrou.ico" />
+    <EmbeddedResource Include="overlay\envoi.ico" LogicalName="envoi.ico" />
+    <EmbeddedResource Include="overlay\synchro.ico" LogicalName="synchro.ico" />
+    <EmbeddedResource Include="$(ClePublique)" LogicalName="cle-publique.pem" />
+  </ItemGroup>
+</Project>

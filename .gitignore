@@ -1,0 +1,12 @@
+bin/
+obj/
+sortie/
+*.pdb
+*.exe
+# Jamais de clé privée ici : la clé de signature est dans les secrets GitHub (CLE_MISE_A_JOUR).
+*.jks
+*.pfx
+*.p12
+*.key
+*cle-privee*
+mot-de-passe*

@@ -1,0 +1,909 @@
+--- a/lib/file/rename_other.go
++++ b/lib/file/rename_other.go
+@@ -0,0 +1,11 @@
++//go:build !windows
++
++package file
++
++import "os"
++
++// Rename renames (moves) oldpath to newpath, replacing newpath if it
++// exists even if it is open.
++func Rename(oldpath, newpath string) error {
++	return os.Rename(oldpath, newpath)
++}
+--- a/lib/file/rename_windows.go
++++ b/lib/file/rename_windows.go
+@@ -0,0 +1,112 @@
++//go:build windows
++
++package file
++
++import (
++	"errors"
++	"fmt"
++	"os"
++	"sync/atomic"
++	"time"
++	"unsafe"
++
++	"golang.org/x/sys/windows"
++)
++
++// fileRenameInfoEx mirrors the fixed part of FILE_RENAME_INFO
++type fileRenameInfoEx struct {
++	Flags          uint32
++	RootDirectory  windows.Handle
++	FileNameLength uint32
++	FileName       [1]uint16
++}
++
++// Rename renames (moves) oldpath to newpath, replacing newpath if it
++// exists.
++//
++// Unlike os.Rename this can replace a file which is open, provided it
++// was opened with FILE_SHARE_DELETE as OpenFile in this package does.
++// If the file system doesn't support that it falls back to os.Rename,
++// then to moving the open file out of the way first.
++//
++// Virus scanners and indexers open files for a very short time without
++// FILE_SHARE_DELETE, so sharing errors are retried for a little while.
++func Rename(oldpath, newpath string) (err error) {
++	delay := 10 * time.Millisecond
++	for try := 0; ; try++ {
++		err = posixRename(oldpath, newpath)
++		if err == nil {
++			return nil
++		}
++		err = os.Rename(oldpath, newpath)
++		if err == nil {
++			return nil
++		}
++		if !isBusy(err) {
++			return err
++		}
++		if renameAside(oldpath, newpath) == nil {
++			return nil
++		}
++		if try >= 7 {
++			return err
++		}
++		time.Sleep(delay)
++		delay *= 2
++	}
++}
++
++// isBusy returns true if err could be caused by another open handle
++func isBusy(err error) bool {
++	return errors.Is(err, windows.ERROR_ACCESS_DENIED) ||
++		errors.Is(err, windows.ERROR_SHARING_VIOLATION) ||
++		errors.Is(err, windows.ERROR_LOCK_VIOLATION)
++}
++
++var asideCount atomic.Uint32
++
++// renameAside does the rename by moving newpath to a temporary name
++// first, which works when newpath is open on any file system.
++func renameAside(oldpath, newpath string) error {
++	aside := fmt.Sprintf("%s.%d-%d.old", newpath, os.Getpid(), asideCount.Add(1))
++	if err := os.Rename(newpath, aside); err != nil {
++		return err
++	}
++	if err := os.Rename(oldpath, newpath); err != nil {
++		// Put it back
++		return errors.Join(err, os.Rename(aside, newpath))
++	}
++	// If the file is open this happens when it is closed
++	_ = os.Remove(aside)
++	return nil
++}
++
++func posixRename(oldpath, newpath string) error {
++	from, err := windows.UTF16PtrFromString(oldpath)
++	if err != nil {
++		return err
++	}
++	to, err := windows.UTF16FromString(newpath)
++	if err != nil {
++		return err
++	}
++	h, err := windows.CreateFile(from, windows.DELETE|windows.SYNCHRONIZE,
++		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE,
++		nil, windows.OPEN_EXISTING,
++		windows.FILE_FLAG_OPEN_REPARSE_POINT|windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
++	if err != nil {
++		return err
++	}
++	defer func() { _ = windows.CloseHandle(h) }()
++
++	var info fileRenameInfoEx
++	nameOffset := unsafe.Offsetof(info.FileName)
++	size := nameOffset + uintptr(len(to))*2
++	// Use uint64s so the buffer is correctly aligned
++	buf := make([]uint64, (size+7)/8+1)
++	p := (*fileRenameInfoEx)(unsafe.Pointer(&buf[0]))
++	p.Flags = windows.FILE_RENAME_REPLACE_IF_EXISTS | windows.FILE_RENAME_POSIX_SEMANTICS
++	p.FileNameLength = uint32(len(to)-1) * 2 // in bytes, without the terminator
++	copy(unsafe.Slice(&p.FileName[0], len(to)), to)
++	return windows.SetFileInformationByHandle(h, windows.FileRenameInfoEx, (*byte)(unsafe.Pointer(&buf[0])), uint32(size))
++}
+--- a/vfs/dir.go
++++ b/vfs/dir.go
+@@ -35,9 +35,10 @@
+ 	parent  *Dir         // parent, nil for root
+ 	path    string
+ 	entry   fs.Directory
+-	read    time.Time         // time directory entry last read
+-	items   map[string]Node   // directory entries - can be empty but not nil
+-	virtual map[string]vState // virtual directory entries - may be nil
++	read    time.Time            // time directory entry last read
++	items   map[string]Node      // directory entries - can be empty but not nil
++	changes map[string]time.Time // when entries were last added or removed here, to ignore older listings
++	virtual map[string]vState    // virtual directory entries - may be nil
+ 
+ 	modTimeMu sync.Mutex // protects the following - leaf lock: take no other locks while holding it
+ 	modTime   time.Time
+@@ -450,6 +451,7 @@
+ 		d.addVirtual(1)
+ 	}
+ 	d.virtual[leaf] = vAdd
++	d._changed(leaf)
+ 	fs.Debugf(d.path, "Added virtual directory entry %v: %q", vAdd, leaf)
+ 	d.mu.Unlock()
+ }
+@@ -509,6 +511,7 @@
+ 		d.addVirtual(1)
+ 	}
+ 	d.virtual[leaf] = vDel
++	d._changed(leaf)
+ 	fs.Debugf(d.path, "Added virtual directory entry %v: %q", vDel, leaf)
+ 	d.mu.Unlock()
+ }
+@@ -571,7 +574,7 @@
+ 		entries = filteredEntries
+ 	}
+ 
+-	err = d._readDirFromEntries(entries, nil, time.Time{})
++	err = d._readDirFromEntries(entries, nil, when)
+ 	if err != nil {
+ 		return err
+ 	}
+@@ -659,6 +662,43 @@
+ // This keeps a record of the names listed in this directory so far
+ type manageVirtuals map[string]struct{}
+ 
++// _changed notes that leaf was added or removed locally just now
++//
++// must be called with the Dir lock held
++func (d *Dir) _changed(leaf string) {
++	if d.changes == nil {
++		d.changes = make(map[string]time.Time)
++	}
++	d.changes[leaf] = time.Now()
++}
++
++// setChanged sets the time that leaf was last changed locally
++func (d *Dir) setChanged(leaf string, when time.Time) {
++	d.mu.Lock()
++	defer d.mu.Unlock()
++	if d.changes == nil {
++		d.changes = make(map[string]time.Time)
++	}
++	d.changes[leaf] = when
++}
++
++// _changedSince returns true if leaf was changed locally after the
++// listing started at when, which means the listing may be out of date.
++//
++// must be called with the Dir lock held
++func (d *Dir) _changedSince(leaf string, when time.Time) bool {
++	if when.IsZero() {
++		return false
++	}
++	if t, ok := d.changes[leaf]; ok && !t.Before(when) {
++		return true
++	}
++	if f, ok := d.items[leaf].(*File); ok {
++		return f.changedSince(when)
++	}
++	return false
++}
++
+ // Create a new manageVirtuals and purge the d.virtuals of any entries which can
+ // be removed.
+ //
+@@ -695,12 +735,15 @@
+ // with virtual entries
+ //
+ // must be called with the Dir lock held
+-func (mv manageVirtuals) end(d *Dir) {
++func (mv manageVirtuals) end(d *Dir, when time.Time) {
+ 	// delete unused d.items
+ 	for name := range d.items {
+ 		if _, ok := mv[name]; !ok {
+ 			// name was previously in the directory but wasn't found
+ 			// in the current listing
++			if d._changedSince(name, when) {
++				continue // added after the listing started
++			}
+ 			switch d.virtual[name] {
+ 			case vAddFile, vAddDir:
+ 				// virtually added so leave virtual item
+@@ -739,6 +782,11 @@
+ 			continue
+ 		}
+ 		node := d.items[name]
++		if _, isDir := node.(*Dir); !isDir && d._changedSince(name, when) {
++			// Keep what we have as it is newer than the listing
++			mv[name] = struct{}{}
++			continue
++		}
+ 		if mv.add(d, name) {
+ 			continue
+ 		}
+@@ -783,7 +831,12 @@
+ 		}
+ 		d.items[name] = node
+ 	}
+-	mv.end(d)
++	mv.end(d, when)
++	for name, t := range d.changes {
++		if t.Before(when) {
++			delete(d.changes, name)
++		}
++	}
+ 	return nil
+ }
+ 
+--- a/vfs/file.go
++++ b/vfs/file.go
+@@ -55,6 +55,7 @@
+ 	writers          []Handle                        // writers for this file
+ 	virtualModTime   *time.Time                      // modtime for backends with Precision == fs.ModTimeNotSupported
+ 	pendingModTime   time.Time                       // will be applied once o becomes available, i.e. after file was written
++	changed          time.Time                       // when o was last changed by us rather than by a listing
+ 	pendingRenameFun func(ctx context.Context) error // will be run/renamed after all writers close
+ 	nwriters         atomic.Int32                    // len(writers)
+ 	appendMode       bool                            // file was opened with O_APPEND
+@@ -246,11 +247,39 @@
+ 			}
+ 		}
+ 
++		// Don't let an upload under the old name, or of the file we are
++		// replacing, finish while we are renaming.
++		cache := destDir.vfs.cache
++		writeBack := time.Duration(destDir.vfs.Opt.WriteBack)
++		interrupted := false
++		if cache != nil && oldPath != newPath {
++			interrupted = cache.HoldUpload(oldPath, 24*time.Hour)
++			cache.HoldUpload(newPath, 24*time.Hour)
++			// and ignore what listings say about the file until we
++			// have finished
++			destDir.setChanged(newName, time.Now().Add(24*time.Hour))
++			defer func() {
++				destDir.setChanged(newName, time.Now())
++				if err != nil {
++					cache.HoldUpload(oldPath, writeBack)
++					cache.HoldUpload(newPath, writeBack)
++				}
++			}()
++		}
++
+ 		f.mu.RLock()
+ 		o := f.o
+ 		d := f.d
+ 		f.mu.RUnlock()
+ 		var newObject fs.Object
++		if o == nil && interrupted {
++			// The interrupted upload may have reached the remote anyway
++			if stray, err := d.Fs().NewObject(ctx, oldPath); err == nil {
++				if err := stray.Remove(ctx); err != nil {
++					fs.Errorf(oldPath, "File.Rename: failed to remove interrupted upload: %v", err)
++				}
++			}
++		}
+ 		// if o is nil then are writing the file so no need to rename the object
+ 		if o != nil {
+ 			if o.Remote() == newPath {
+@@ -272,11 +301,26 @@
+ 				return err
+ 			}
+ 		}
+-		// Rename in the cache
++		// Rename in the cache and in the directory in one go
++		d.vfs.replaceMu.Lock()
++		defer d.vfs.replaceMu.Unlock()
+ 		if d.vfs.cache != nil && d.vfs.cache.Exists(oldPath) {
+ 			if err := d.vfs.cache.Rename(oldPath, newPath, newObject); err != nil {
+-				fs.Infof(f.Path(), "File.Rename failed in Cache: %v", err)
++				fs.Errorf(f.Path(), "File.Rename failed in Cache: %v", err)
++				if newObject == nil || d.vfs.cache.DirtyItem(oldPath) != nil {
++					// The new contents are only in the cache under the
++					// old name so the rename has failed.
++					return err
++				}
++				// The remote object was renamed OK, so just forget
++				// the out of date cache files.
++				d.vfs.cache.Forget(oldPath)
++				d.vfs.cache.Forget(newPath)
+ 			}
++		} else if d.vfs.cache != nil && newObject != nil {
++			// Whatever we have cached for the file we replaced is out
++			// of date
++			d.vfs.cache.Forget(newPath)
+ 		}
+ 		// Update the node with the new details
+ 		fs.Debugf(f.Path(), "Updating file with %v %p", newObject, f)
+@@ -284,16 +328,19 @@
+ 		f.mu.Lock()
+ 		if newObject != nil {
+ 			f.o = newObject
++			f.changed = time.Now()
+ 			f._setIsLink()
+ 		}
+ 		f.pendingRenameFun = nil
+ 		f.mu.Unlock()
++		destDir.addObject(f)
+ 		return nil
+ 	}
+ 
+ 	// rename the file object
+ 	dPath := destDir.Path()
+ 	f.mu.Lock()
++	oldDPath, oldLeaf := f.dPath, f.leaf
+ 	f.d = destDir
+ 	f.dPath = dPath
+ 	f.leaf = newName
+@@ -313,7 +360,16 @@
+ 		return nil
+ 	}
+ 
+-	return renameCall(ctx)
++	err := renameCall(ctx)
++	if err != nil {
++		// Put the node back as the file still has its old name
++		f.mu.Lock()
++		f.d = d
++		f.dPath = oldDPath
++		f.leaf = oldLeaf
++		f.mu.Unlock()
++	}
++	return err
+ }
+ 
+ // addWriter adds a write handle to the file
+@@ -539,6 +595,7 @@
+ func (f *File) setObject(o fs.Object) {
+ 	f.mu.Lock()
+ 	f.o = o
++	f.changed = time.Now()
+ 	f._setIsLink()
+ 	_ = f._applyPendingModTime()
+ 	d := f.d
+@@ -559,6 +616,14 @@
+ 	f.mu.Unlock()
+ }
+ 
++// changedSince returns true if we changed the object since when, eg by
++// uploading it, so an older listing must not replace it
++func (f *File) changedSince(when time.Time) bool {
++	f.mu.RLock()
++	defer f.mu.RUnlock()
++	return !f.changed.IsZero() && !f.changed.Before(when)
++}
++
+ // Get the current fs.Object - may be nil
+ func (f *File) getObject() fs.Object {
+ 	f.mu.RLock()
+--- a/vfs/read_write.go
++++ b/vfs/read_write.go
+@@ -66,7 +66,7 @@
+ 			return nil, fmt.Errorf("cache open with O_TRUNC: failed to truncate: %w", err)
+ 		}
+ 		// we definitely need to write back the item even if we don't write to it
+-		item.Dirty()
++		fh.item.Dirty()
+ 	}
+ 
+ 	if !fh.readOnly() {
+@@ -86,6 +86,46 @@
+ 	return (fh.flags & accessModeMask) == os.O_WRONLY
+ }
+ 
++// _openItem opens the cache item
++//
++// call with the lock held
++func (fh *RWFileHandle) _openItem() error {
++	fh.d.vfs.replaceMu.RLock()
++	defer fh.d.vfs.replaceMu.RUnlock()
++	fh._followReplaced()
++	fh.file.muRW.Lock()
++	defer fh.file.muRW.Unlock()
++	return fh.item.Open(fh.file.getObject())
++}
++
++// _followReplaced points the handle at the file which has been renamed
++// over the one it was opened on, if any.
++//
++// call with the lock held and VFS.replaceMu held for reading
++func (fh *RWFileHandle) _followReplaced() {
++	oldFile := fh.file
++	oldFile.mu.RLock()
++	d, leaf := oldFile.d, oldFile.leaf
++	oldFile.mu.RUnlock()
++	d.mu.RLock()
++	newFile, ok := d.items[leaf].(*File)
++	d.mu.RUnlock()
++	if !ok {
++		newFile = oldFile // deleted or not in the directory yet
++	}
++	if newFile == oldFile && !fh.item.Replaced() {
++		return
++	}
++	if newFile != oldFile {
++		if !fh.readOnly() {
++			newFile.addWriter(fh)
++			oldFile.delWriter(fh)
++		}
++		fh.file = newFile
++	}
++	fh.item = fh.d.vfs.cache.Item(newFile.CachePath())
++}
++
+ // openPending opens the file if there is a pending open
+ //
+ // call with the lock held
+@@ -95,14 +135,11 @@
+ 	}
+ 	defer log.Trace(fh.logPrefix(), "")("err=%v", &err)
+ 
+-	fh.file.muRW.Lock()
+-	defer fh.file.muRW.Unlock()
+-
+-	o := fh.file.getObject()
+-	err = fh.item.Open(o)
+-	if err != nil {
++	if err = fh._openItem(); err != nil {
+ 		return fmt.Errorf("open RW handle failed to open cache file: %w", err)
+ 	}
++	fh.file.muRW.Lock()
++	defer fh.file.muRW.Unlock()
+ 
+ 	size := fh._size() // update size in file and read size
+ 	if fh.flags&os.O_APPEND != 0 {
+--- a/vfs/vfs.go
++++ b/vfs/vfs.go
+@@ -178,6 +178,11 @@
+ 
+ // VFS represents the top level filing system
+ type VFS struct {
++	// held for writing while a file is replaced in the cache and in its
++	// directory, and for reading while a cached file is opened, so that
++	// a File is never paired with the cache item of another one
++	replaceMu sync.RWMutex
++
+ 	f           fs.Fs
+ 	ctx         context.Context
+ 	root        *Dir
+--- a/vfs/vfscache/cache.go
++++ b/vfs/vfscache/cache.go
+@@ -379,7 +379,7 @@
+ 	return item.Exists()
+ }
+ 
+-// rename with os.Rename and more checking
++// rename with file.Rename and more checking
+ func rename(osOldPath, osNewPath string) error {
+ 	sfi, err := os.Stat(osOldPath)
+ 	if err != nil {
+@@ -411,17 +411,53 @@
+ 			return nil
+ 		}
+ 	}
+-	if err = os.Rename(osOldPath, osNewPath); err != nil {
++	if err = file.Rename(osOldPath, osNewPath); err != nil {
+ 		return fmt.Errorf("failed to rename in cache: %s to %s: %w", osOldPath, osNewPath, err)
+ 	}
+ 	return nil
+ }
+ 
++// HoldUpload stops any upload of name in progress and doesn't start
++// another one for the given time.
++//
++// It returns true if an upload was interrupted.
++func (c *Cache) HoldUpload(name string, delay time.Duration) (interrupted bool) {
++	name = clean(name)
++	c.mu.Lock()
++	item := c.item[name]
++	c.mu.Unlock()
++	if item == nil {
++		return false
++	}
++	item.mu.Lock()
++	id := item.writeBackID
++	item.mu.Unlock()
++	return c.writeback.Hold(id, delay)
++}
++
+ // Rename the item in cache
+ func (c *Cache) Rename(name string, newName string, newObj fs.Object) (err error) {
+ 	item, _ := c.get(name)
++
++	// Find the item for the file we are about to replace, if any. If it is
++	// only open for the grace period then close it as Windows may not be
++	// able to replace an open file.
++	c.mu.Lock()
++	oldItem := c.item[newName]
++	c.mu.Unlock()
++	if oldItem == item {
++		oldItem = nil
++	}
++	if oldItem != nil {
++		oldItem.closeIdle()
++		oldItem.setReplaced(true)
++	}
++
+ 	err = item.rename(name, newName, newObj)
+ 	if err != nil {
++		if oldItem != nil {
++			oldItem.setReplaced(false)
++		}
+ 		return err
+ 	}
+ 
+@@ -433,6 +469,10 @@
+ 	}
+ 	c.mu.Unlock()
+ 
++	if oldItem != nil {
++		oldItem.finishReplaced()
++	}
++
+ 	fs.Infof(name, "vfs cache: renamed in cache to %q", newName)
+ 	return nil
+ }
+@@ -498,6 +538,34 @@
+ 	return item.remove("file deleted")
+ }
+ 
++// Forget removes name from the cache when its contents are known to be
++// out of date, even if it is open. Any open handles carry on using the
++// old contents.
++func (c *Cache) Forget(name string) {
++	name = clean(name)
++	c.mu.Lock()
++	item := c.item[name]
++	delete(c.item, name)
++	c.mu.Unlock()
++	if item == nil {
++		return
++	}
++	item.closeIdle()
++	// Move the file out of the way first as on Windows a deleted file
++	// keeps its name until it is closed.
++	osPath := c.toOSPath(name)
++	aside := osPath + ".forgotten"
++	if err := file.Rename(osPath, aside); err == nil {
++		_ = os.Remove(aside)
++	}
++	item.mu.Lock()
++	item._removeFile("out of date")
++	item._removeMeta("out of date")
++	item.replaced = true
++	item.mu.Unlock()
++	item.finishReplaced()
++}
++
+ // SetModTime should be called to set the modification time of the cache file
+ func (c *Cache) SetModTime(name string, modTime time.Time) {
+ 	item, _ := c.get(name)
+--- a/vfs/vfscache/item.go
++++ b/vfs/vfscache/item.go
+@@ -70,6 +70,7 @@
+ 	modified        bool                     // set if the file has been modified since the last Open
+ 	beingReset      bool                     // cache cleaner is resetting the cache file, access not allowed
+ 	graceTimer      *time.Timer              // timer for delayed close after grace period
++	replaced        bool                     // set if another file was renamed over this one
+ 	closing         chan struct{}            // non-nil while a grace-period close is tearing the handle down, closed when done
+ }
+ 
+@@ -83,6 +84,10 @@
+ 	Dirty       bool          // set if the backing file has been modified
+ }
+ 
++// ErrReplaced is returned from Open if another file has been renamed
++// over this one. The caller should look the file up again.
++var ErrReplaced = errors.New("vfs cache: file has been replaced")
++
+ // Items are a slice of *Item ordered by ATime
+ type Items []*Item
+ 
+@@ -211,6 +216,9 @@
+ //
+ // call with the lock held
+ func (item *Item) _save() (err error) {
++	if item.replaced {
++		return nil // the metadata belongs to another item
++	}
+ 	osPathMeta := item.c.toOSPathMeta(item.name) // No locking in Cache
+ 	out, err := os.Create(osPathMeta)
+ 	if err != nil {
+@@ -415,6 +423,9 @@
+ //
+ // call with mutex held
+ func (item *Item) _exists() bool {
++	if item.replaced {
++		return false
++	}
+ 	osPath := item.c.toOSPath(item.name) // No locking in Cache
+ 	_, err := os.Stat(osPath)
+ 	return err == nil
+@@ -505,7 +516,7 @@
+ 		item.preAccess()
+ 		err = item.open(o)
+ 		item.postAccess()
+-		if err == nil {
++		if err == nil || errors.Is(err, ErrReplaced) {
+ 			break
+ 		}
+ 		fs.Errorf(item.name, "vfs cache: failed to open item: %v", err)
+@@ -534,6 +545,10 @@
+ 		item.mu.Lock()
+ 	}
+ 
++	if item.replaced {
++		return ErrReplaced
++	}
++
+ 	item.info.ATime = time.Now()
+ 
+ 	osPath, err := item.c.createItemDir(item.name) // No locking in Cache
+@@ -642,6 +657,10 @@
+ func (item *Item) _store(ctx context.Context, storeFn StoreFn) (err error) {
+ 	// defer log.Trace(item.name, "item=%p", item)("err=%v", &err)
+ 
++	if item.replaced {
++		return nil // the file belongs to another item
++	}
++
+ 	// Transfer the temp file to the remote
+ 	cacheObj, err := item.c.fcache.NewObject(ctx, item.name)
+ 	if err != nil && err != fs.ErrorObjectNotFound {
+@@ -773,7 +792,7 @@
+ 	// FIXME It would be nice to do this asynchronously however it
+ 	// would require keeping the downloaders alive after the item
+ 	// has been closed
+-	if item.info.Dirty && item.o != nil {
++	if item.info.Dirty && item.o != nil && !item.replaced {
+ 		err = item._ensure(0, item.info.Size)
+ 		if err != nil {
+ 			return fmt.Errorf("vfs cache: failed to download missing parts of cache file: %w", err)
+@@ -828,7 +847,7 @@
+ 	}
+ 
+ 	// upload the file to backing store if changed
+-	if item.info.Dirty {
++	if item.info.Dirty && !item.replaced {
+ 		fs.Infof(item.name, "vfs cache: queuing for upload in %v", item.c.opt.WriteBack)
+ 		if syncWriteBack {
+ 			// do synchronous writeback
+@@ -953,6 +972,9 @@
+ //
+ // call with lock held
+ func (item *Item) _removeFile(reason string) {
++	if item.replaced {
++		return // the file belongs to another item
++	}
+ 	osPath := item.c.toOSPath(item.name) // No locking in Cache
+ 	err := os.Remove(osPath)
+ 	if err != nil {
+@@ -968,6 +990,9 @@
+ //
+ // call with lock held
+ func (item *Item) _removeMeta(reason string) {
++	if item.replaced {
++		return // the metadata belongs to another item
++	}
+ 	osPathMeta := item.c.toOSPathMeta(item.name) // No locking in Cache
+ 	err := os.Remove(osPathMeta)
+ 	if err != nil {
+@@ -1050,6 +1075,11 @@
+ 	item.mu.Lock()
+ 	defer item.mu.Unlock()
+ 
++	// Nothing to reset as the files belong to another item
++	if item.replaced {
++		return SkippedPendingAccess, 0, nil
++	}
++
+ 	// The item is not being used now.  Just remove it instead of resetting it.
+ 	// Items in their grace period are treated as in-use; the cache
+ 	// cleaner will pick them up on the next pass.
+@@ -1269,6 +1299,14 @@
+ 		return errors.New("no space left on device")
+ 	} */
+ 	fs.Debugf(nil, "vfs cache: looking for range=%+v in %+v - present %v", r, item.info.Rs, present)
++	if item.replaced {
++		if present {
++			return nil
++		}
++		// The old contents are gone from the remote, and must not be
++		// mixed up with the new contents
++		return ErrReplaced
++	}
+ 	item.mu.Unlock()
+ 	defer item.mu.Lock()
+ 	if present {
+@@ -1332,6 +1370,9 @@
+ //
+ // call with lock held
+ func (item *Item) _setModTime(modTime time.Time) {
++	if item.replaced {
++		return // the file belongs to another item
++	}
+ 	fs.Debugf(item.name, "vfs cache: setting modification time to %v", modTime)
+ 	osPath := item.c.toOSPath(item.name) // No locking in Cache
+ 	err := os.Chtimes(osPath, modTime, modTime)
+@@ -1413,7 +1454,7 @@
+ 	}
+ 
+ 	// Check to see if object has shrunk - if so don't read too much.
+-	if item.o != nil && !item.info.Dirty && item.o.Size() != item.info.Size {
++	if item.o != nil && !item.info.Dirty && !item.replaced && item.o.Size() != item.info.Size {
+ 		fs.Debugf(item.o, "Size has changed from %d to %d", item.info.Size, item.o.Size())
+ 		err = item._truncate(item.o.Size())
+ 		if err != nil {
+@@ -1559,11 +1600,22 @@
+ }
+ 
+ // rename the item
++//
++// The cache file is renamed before any state is changed so if this
++// returns an error the item is exactly as it was before.
+ func (item *Item) rename(name string, newName string, newObj fs.Object) (err error) {
+ 	item.preAccess()
+ 	defer item.postAccess()
+ 	item.mu.Lock()
+ 
++	// Rename cache file if it exists
++	exists := item._exists()
++	err = rename(item.c.toOSPath(name), item.c.toOSPath(newName)) // No locking in Cache
++	if err != nil {
++		item.mu.Unlock()
++		return err
++	}
++
+ 	// stop downloader
+ 	downloaders := item.downloaders
+ 	item.downloaders = nil
+@@ -1576,13 +1628,17 @@
+ 	item.o = newObj
+ 	item._updateFingerprint()
+ 
+-	// Rename cache file if it exists
+-	err = rename(item.c.toOSPath(name), item.c.toOSPath(newName)) // No locking in Cache
+-
+-	// Rename meta file if it exists
+-	err2 := rename(item.c.toOSPathMeta(name), item.c.toOSPathMeta(newName)) // No locking in Cache
+-	if err2 != nil {
+-		err = err2
++	// Write the metadata under the new name and remove the old. This
++	// also gets rid of the metadata of any file we replaced.
++	if exists {
++		if _, err := item.c.createItemDir(newName); err != nil {
++			fs.Errorf(newName, "vfs cache: failed to create metadata directory after rename: %v", err)
++		} else if err := item._save(); err != nil {
++			fs.Errorf(newName, "vfs cache: failed to save metadata after rename: %v", err)
++		}
++		if err := os.Remove(item.c.toOSPathMeta(name)); err != nil && !os.IsNotExist(err) {
++			fs.Errorf(name, "vfs cache: failed to remove old metadata after rename: %v", err)
++		}
+ 	}
+ 
+ 	item.mu.Unlock()
+@@ -1592,5 +1648,63 @@
+ 		_ = downloaders.Close(nil)
+ 	}
+ 	item.c.writeback.Rename(id, newName)
+-	return err
++	return nil
++}
++
++// closeIdle closes the cache file now if it is only being kept open for
++// the handle caching grace period.
++func (item *Item) closeIdle() {
++	item.mu.Lock()
++	timer := item.graceTimer
++	if timer != nil {
++		timer.Stop()
++	}
++	closing := item.closing
++	item.mu.Unlock()
++	if closing != nil {
++		<-closing
++	} else if timer != nil {
++		// does nothing if the item has been re-opened
++		item.closeAfterGrace()
++	}
++}
++
++// setReplaced marks the item as having had its cache file replaced by
++// another one, or undoes that if the replacement failed.
++//
++// A replaced item may still have open handles. These carry on using the
++// old cache file, but the item must never touch the files at its path or
++// the remote object again as those belong to the new item.
++func (item *Item) setReplaced(replaced bool) {
++	item.mu.Lock()
++	defer item.mu.Unlock()
++	item.replaced = replaced
++	if !replaced && (item.opens > 0 || item.info.Dirty) {
++		if err := item._save(); err != nil {
++			fs.Errorf(item.name, "vfs cache: failed to save item info: %v", err)
++		}
++	}
++}
++
++// finishReplaced stops all background work on a replaced item
++func (item *Item) finishReplaced() {
++	item.mu.Lock()
++	id := item.writeBackID
++	downloaders := item.downloaders
++	item.downloaders = nil
++	item.mu.Unlock()
++	if downloaders != nil {
++		_ = downloaders.Close(nil)
++	}
++	item.c.writeback.Remove(id)
++	item.mu.Lock()
++	item.info.Dirty = false
++	item.mu.Unlock()
++}
++
++// Replaced returns true if another file has been renamed over this one
++func (item *Item) Replaced() bool {
++	item.mu.Lock()
++	defer item.mu.Unlock()
++	return item.replaced
+ }
+--- a/vfs/vfscache/writeback/writeback.go
++++ b/vfs/vfscache/writeback/writeback.go
+@@ -340,6 +340,38 @@
+ 	wb._resetTimer()
+ }
+ 
++// Hold stops any upload in progress for id, waiting for it to finish,
++// and doesn't start another one for the given time.
++//
++// It returns true if an upload was interrupted. If the upload managed
++// to complete then it is no longer in the queue and it returns false.
++func (wb *WriteBack) Hold(id Handle, delay time.Duration) (interrupted bool) {
++	wb.mu.Lock()
++	defer wb.mu.Unlock()
++
++	wbItem, ok := wb.lookup[id]
++	if !ok {
++		return false
++	}
++	if wbItem.uploading {
++		wbItem.cancel()
++		done := wbItem.done
++		wb.mu.Unlock()
++		<-done
++		wb.mu.Lock()
++		// upload puts the item back on the queue if it failed
++		if wbItem, ok = wb.lookup[id]; !ok {
++			return false
++		}
++		interrupted = true
++	}
++	if wbItem.onHeap {
++		wb.items._update(wbItem, time.Now().Add(delay))
++		wb._resetTimer()
++	}
++	return interrupted
++}
++
+ // upload the item - called as a goroutine
+ //
+ // uploading will have been incremented here already

@@ -1,0 +1,4 @@
+LIBRARY CirrovaOverlay
+EXPORTS
+    DllGetClassObject PRIVATE
+    DllCanUnloadNow PRIVATE
