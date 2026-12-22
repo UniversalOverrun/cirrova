@@ -17,12 +17,13 @@ public sealed record FicheVerrous(string PC, string Utilisateur, string Cle, Dat
 }
 
 /// <summary>
-/// Verrou entre PC (indicatif). Quand un fichier est ouvert dans Office/LibreOffice ou modifié sur ce PC, l'appli
+/// Verrou entre PC. Quand un fichier est ouvert dans Office/LibreOffice ou modifié sur ce PC, l'appli
 /// l'inscrit dans la fiche de ce PC (.cirrova/verrous/NOM-DU-PC.json du bucket), renouvelée toutes les 2 minutes.
-/// Les autres PC lisent ces fiches : cadenas dans l'Explorateur, alerte si on ouvre ou modifie le même fichier.
+/// Les autres PC lisent ces fiches (au plus toutes les 30 secondes) : cadenas dans l'Explorateur, et fichier en lecture
+/// seule. Le blocage est fait par le rclone de Cirrova, qui lit la liste écrite par EcrireBlocages.
 /// Une fiche non renouvelée (PC éteint, plantage) expire après 10 minutes.
-/// Rien n'est bloqué : Windows ne permet pas d'interdire l'ouverture d'un fichier d'un lecteur rclone,
-/// et le versioning garde toujours la version écrasée.
+/// Limite : deux PC qui ouvrent le même fichier presque en même temps passent tous les deux avant de se voir.
+/// Le premier garde alors la main, et l'autre reçoit une alerte.
 /// </summary>
 public sealed class GestionVerrous
 {
@@ -70,11 +71,13 @@ public sealed class GestionVerrous
             foreach (var f in nouveaux)
                 if (Autres.FirstOrDefault(v => v.Fichier == f) is { } autre) Prevenir(autre);
 
-            if (!verrouActif) { Autres = Array.Empty<Verrou>(); return; }
+            if (!verrouActif) { Autres = Array.Empty<Verrou>(); EcrireBlocages(); return; }
+            EcrireBlocages();   // un fichier que ce PC vient d'ouvrir ou de fermer peut changer la liste
             var periode = TimeSpan.FromSeconds(Math.Max(_c.RafraichissementSecondes, 30));
             if (maintenant - _derniereLecture < periode) return;
             _derniereLecture = maintenant;
             await LireAutresAsync();
+            EcrireBlocages();
             foreach (var v in Autres.Where(v => utilises.Contains(v.Fichier))) Prevenir(v);
         }
         catch (Exception e) { DerniereErreur = e.Message; }
@@ -116,13 +119,37 @@ public sealed class GestionVerrous
         }
     }
 
+    /// <summary>Liste des fichiers en lecture seule sur ce PC, lue en continu par le rclone de Cirrova.</summary>
+    public static string FichierBlocages(Connexion c) => Path.Combine(Config.Sous("verrous"), $"{c.Id}.txt");
+
+    private string _blocages = "";
+
+    /// <summary>Vrai si ce PC utilisait le fichier avant l'autre : c'est alors l'autre qui est bloqué.</summary>
+    private bool Prioritaire(Verrou v) => _depuis.TryGetValue(v.Fichier, out var moi)
+        && (moi < v.Depuis || (moi == v.Depuis && string.CompareOrdinal(Environment.MachineName, v.PC) < 0));
+
+    /// <summary>Une ligne par fichier : expiration (secondes Unix), tabulation, chemin dans le lecteur.</summary>
+    private void EcrireBlocages()
+    {
+        var texte = string.Concat(Autres.Where(v => v.Valide && !Prioritaire(v))
+            .Select(v => (v.Expire, Chemin: _c.RelatifLecteur(v.Fichier)?.Replace('\\', '/')))
+            .Where(x => x.Chemin != null)
+            .Select(x => $"{new DateTimeOffset(x.Expire, TimeSpan.Zero).ToUnixTimeSeconds()}\t{x.Chemin}\n"));
+        if (texte == _blocages) return;
+        var f = FichierBlocages(_c);
+        File.WriteAllText(f + ".nouveau", texte);
+        File.Move(f + ".nouveau", f, overwrite: true);   // rclone ne voit jamais une liste à moitié écrite
+        _blocages = texte;
+    }
+
     private void Prevenir(Verrou v)
     {
         var cle = $"{v.Fichier}|{v.PC}|{v.Depuis:O}";
         if (!_alertes.Add(cle)) return;
         var nom = v.Fichier[(v.Fichier.LastIndexOf('/') + 1)..];
-        Alerte?.Invoke($"« {nom} » est aussi ouvert sur {v.PC} (depuis {v.Depuis.ToLocalTime():HH:mm}).\n" +
-                       "Si vous enregistrez tous les deux, le dernier enregistrement gagne ; l'autre version restera dans « Anciennes versions ».");
+        Alerte?.Invoke($"« {nom} » est aussi utilisé sur {v.PC} (depuis {v.Depuis.ToLocalTime():HH:mm}).\n" +
+            (Prioritaire(v) ? "Ce PC l'a ouvert en premier : il est en lecture seule sur l'autre."
+                : "L'autre PC l'a ouvert en premier : il est en lecture seule ici. Enregistre tes changements sous un autre nom."));
     }
 
     /// <summary>Recopie les fiches des PC (seules celles qui ont changé sont téléchargées) et les lit.</summary>

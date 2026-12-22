@@ -1,3 +1,194 @@
+--- a/cmd/cmount/fs.go
++++ b/cmd/cmount/fs.go
+@@ -31,6 +31,7 @@
+ 	mu        sync.Mutex // to protect the below
+ 	handles   []vfs.Handle
+ 	destroyed atomic.Int32
++	verrous   *verrous // files in use on another PC (Cirrova)
+ }
+ 
+ // NewFS makes a new FS
+@@ -40,6 +41,8 @@
+ 		f:     VFS.Fs(),
+ 		opt:   opt,
+ 		ready: make(chan (struct{})),
++
++		verrous: nouveauxVerrous(),
+ 	}
+ 	return fsys
+ }
+@@ -157,6 +160,11 @@
+ 	stat.Blksize = 512
+ 	stat.Blocks = int64(Blocks)
+ 	stat.Birthtim = t
++	if node.IsFile() && fsys.verrous.bloque(node.Path()) {
++		// Read only attribute: Windows itself then refuses to modify or
++		// delete the file, and applications open it read only.
++		stat.Flags |= fuse.UF_READONLY
++	}
+ 	// fs.Debugf(nil, "stat = %+v", *stat)
+ 	return 0
+ }
+@@ -288,6 +296,9 @@
+ 
+ 	// translate the fuse flags to os flags
+ 	flags := translateOpenFlags(fi.Flags)
++	if flags&(os.O_WRONLY|os.O_RDWR|os.O_APPEND|os.O_CREATE|os.O_TRUNC) != 0 && fsys.verrous.bloque(path) {
++		return -fuse.EACCES
++	}
+ 	handle, err := fsys.VFS.OpenFile(path, flags, 0777)
+ 	if err != nil {
+ 		return translateError(err)
+@@ -318,6 +329,9 @@
+ func (fsys *FS) CreateEx(filePath string, mode uint32, fi *fuse.FileInfo_t) (errc int) {
+ 	defer log.Trace(filePath, "flags=0x%X, mode=0%o", fi.Flags, mode)("errc=%d, fh=0x%X", &errc, &fi.Fh)
+ 	fi.Fh = fhUnset
++	if fsys.verrous.bloque(filePath) {
++		return -fuse.EACCES
++	}
+ 	leaf, parentDir, errc := fsys.lookupParentDir(filePath)
+ 	if errc != 0 {
+ 		return errc
+@@ -352,6 +366,9 @@
+ 	if errc != 0 {
+ 		return errc
+ 	}
++	if handle == nil && fsys.verrous.bloque(path) {
++		return -fuse.EACCES
++	}
+ 	var err error
+ 	if handle != nil {
+ 		err = handle.Truncate(size)
+@@ -417,6 +434,9 @@
+ // Unlink removes a file.
+ func (fsys *FS) Unlink(filePath string) (errc int) {
+ 	defer log.Trace(filePath, "")("errc=%d", &errc)
++	if fsys.verrous.bloque(filePath) {
++		return -fuse.EACCES
++	}
+ 	leaf, parentDir, errc := fsys.lookupParentDir(filePath)
+ 	if errc != 0 {
+ 		return errc
+@@ -448,6 +468,9 @@
+ // Rename renames a file.
+ func (fsys *FS) Rename(oldPath string, newPath string) (errc int) {
+ 	defer log.Trace(oldPath, "newPath=%q", newPath)("errc=%d", &errc)
++	if fsys.verrous.bloqueDedans(oldPath) || fsys.verrous.bloque(newPath) {
++		return -fuse.EACCES
++	}
+ 	return translateError(fsys.VFS.Rename(oldPath, newPath))
+ }
+ 
+--- a/cmd/cmount/verrous.go
++++ b/cmd/cmount/verrous.go
+@@ -0,0 +1,107 @@
++//go:build cmount && ((linux && cgo) || (darwin && cgo) || (freebsd && cgo) || (openbsd && cgo) || windows)
++
++package cmount
++
++import (
++	"bufio"
++	"os"
++	"path"
++	"strconv"
++	"strings"
++	"sync"
++	"time"
++
++	"github.com/rclone/rclone/fs"
++)
++
++// verrous is Cirrova's list of files in use on another PC: they can be
++// opened here, but not modified, renamed or deleted.
++//
++// The list is a text file named by the environment variable
++// CIRROVA_VERROUS, one file per line: expiry (unix seconds), a tab, then
++// the path in the mount. It is read again when it changes, at most once a
++// second. A lock stops counting when it expires, so nothing stays locked if
++// Cirrova is no longer there to update the list.
++type verrous struct {
++	fichier string
++
++	mu       sync.Mutex
++	controle time.Time // when fichier was last checked
++	date     time.Time
++	taille   int64
++	liste    map[string]int64 // normalised path -> expiry
++}
++
++func nouveauxVerrous() *verrous {
++	return &verrous{fichier: os.Getenv("CIRROVA_VERROUS")}
++}
++
++// cleVerrou normalises a path: Windows ignores case
++func cleVerrou(chemin string) string {
++	return strings.ToLower(strings.Trim(path.Clean("/"+strings.TrimSpace(chemin)), "/"))
++}
++
++// actuels returns the current list. The map is never modified once returned.
++func (v *verrous) actuels() map[string]int64 {
++	if v == nil || v.fichier == "" {
++		return nil
++	}
++	v.mu.Lock()
++	defer v.mu.Unlock()
++	if time.Since(v.controle) < time.Second {
++		return v.liste
++	}
++	v.controle = time.Now()
++	info, err := os.Stat(v.fichier)
++	if err != nil {
++		if os.IsNotExist(err) {
++			v.liste, v.date, v.taille = nil, time.Time{}, 0
++		}
++		return v.liste
++	}
++	if info.ModTime().Equal(v.date) && info.Size() == v.taille {
++		return v.liste
++	}
++	f, err := os.Open(v.fichier)
++	if err != nil {
++		return v.liste // being replaced: read next time
++	}
++	defer func() { _ = f.Close() }()
++	liste := map[string]int64{}
++	lignes := bufio.NewScanner(f)
++	lignes.Buffer(nil, 1<<20)
++	for lignes.Scan() {
++		expire, chemin, ok := strings.Cut(strings.TrimPrefix(lignes.Text(), "\uFEFF"), "\t")
++		if n, err := strconv.ParseInt(expire, 10, 64); ok && err == nil && cleVerrou(chemin) != "" {
++			liste[cleVerrou(chemin)] = n
++		}
++	}
++	if err := lignes.Err(); err != nil {
++		fs.Errorf(nil, "cirrova: lock list unreadable: %v", err)
++		return v.liste
++	}
++	v.liste, v.date, v.taille = liste, info.ModTime(), info.Size()
++	return v.liste
++}
++
++// bloque reports whether chemin is in use on another PC
++func (v *verrous) bloque(chemin string) bool {
++	liste := v.actuels()
++	return len(liste) > 0 && liste[cleVerrou(chemin)] > time.Now().Unix()
++}
++
++// bloqueDedans reports whether chemin, or a file below it, is in use on
++// another PC
++func (v *verrous) bloqueDedans(chemin string) bool {
++	liste := v.actuels()
++	if len(liste) == 0 {
++		return false
++	}
++	cle, maintenant := cleVerrou(chemin), time.Now().Unix()
++	for verrou, expire := range liste {
++		if expire > maintenant && (verrou == cle || strings.HasPrefix(verrou, cle+"/")) {
++			return true
++		}
++	}
++	return false
++}
 --- a/lib/file/rename_other.go
 +++ b/lib/file/rename_other.go
 @@ -0,0 +1,11 @@

@@ -11,6 +11,6 @@ src="$(go mod download -json github.com/rclone/rclone@v1.76.1 | sed -n 's/.*"Dir
 cp -r "$src" src && chmod -R u+w src && cd src
 patch -p1 < "$ici/correctif-rclone-1.76.1.patch"
 CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -tags cmount \
-  -ldflags "-s -w -X github.com/rclone/rclone/fs.Version=v1.76.1-cirrova1" -o "$sortie/rclone.exe" .
+  -ldflags "-s -w -X github.com/rclone/rclone/fs.Version=v1.76.1-cirrova2" -o "$sortie/rclone.exe" .
 sha256sum "$sortie/rclone.exe"
 echo "Puis : gzip -9 -n -c rclone.exe > ../source/rclone/rclone-corrige.exe.gz et reporter l'empreinte (en majuscules) dans RcloneCorrige.cs"

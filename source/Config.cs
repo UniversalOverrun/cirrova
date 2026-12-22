@@ -109,7 +109,7 @@ public sealed class Config
     public int Version { get; set; } = 2;
     public List<Connexion> Connexions { get; set; } = new();
     public bool LancerAvecWindows { get; set; } = true;
-    /// <summary>Prévient quand un fichier est déjà ouvert ou modifié sur un autre PC.</summary>
+    /// <summary>Met en lecture seule un fichier déjà ouvert ou modifié sur un autre PC.</summary>
     public bool VerrouEntrePc { get; set; } = true;
     /// <summary>Jusqu'à la 0.3 : simple oui/non. Lu une dernière fois pour respecter le choix déjà fait.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

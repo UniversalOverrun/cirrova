@@ -1,5 +1,10 @@
 # Nouveautés de Cirrova
 
+## 0.4.3
+
+- Un fichier utilisé sur un PC est maintenant bloqué en lecture seule sur les autres : il s'ouvre, mais ne peut être ni modifié, ni renommé, ni supprimé. Il se libère environ 40 secondes après la fermeture d'un document Office non modifié, et environ 5 minutes après le dernier envoi d'un fichier modifié. Options > « Verrou entre PC » pour désactiver.
+- Un fichier supprimé ou renommé ne garde plus son ancien nom verrouillé.
+
 ## 0.4.2
 
 - Un lecteur réglé sur « (tous les buckets) » partage maintenant la liste des PC, l'historique et les verrous. Deux PC se voient dès qu'ils ont un bucket en commun, même avec des réglages différents. Mets à jour tous tes PC.

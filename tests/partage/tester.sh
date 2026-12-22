@@ -26,16 +26,25 @@ pc PC-B publier "$tous" docs/Autre/note.txt archives/secret.txt
 a=$(pc PC-A lire docs); b=$(pc PC-B lire "$tous")
 contient "$a" "PC PC-A 9.9.9"; contient "$a" "PC PC-B 9.9.9"
 contient "$a" "VERROU PC-B docs/Autre/note.txt"
+contient "$a" "BLOQUE Autre/note.txt"
 contient "$a" "HISTORIQUE PC-B Ajouté Autre/note.txt"
 contient "$a" "HISTORIQUE PC-B Lecteur monté"
 absent "$a" secret; absent "$a" ERREUR
 contient "$b" "PC PC-A 9.9.9"; contient "$b" "PC PC-B 9.9.9"
 contient "$b" "VERROU PC-A docs/Projet/été.txt"
+contient "$b" "BLOQUE docs/Projet/été.txt"
 contient "$b" "HISTORIQUE PC-A Ajouté docs/Projet/été.txt"
 absent "$b" ERREUR
 [ ! -e "$t/s3/vide/.cirrova" ] && echo "ok      bucket inutilisé laissé intact" || { echo "ÉCHEC   .cirrova créé dans un bucket inutilisé"; echecs=$((echecs+1)); }
 [ ! -e "$t/s3/docs/.cirrova/journal/PC-A/2026-01-01_000000.log" ] && [ -e "$t/s3/docs/.cirrova/journal/PC-A/android-2026-01-01.log" ] \
   && echo "ok      ancien journal remplacé, les autres gardés" || { echo "ÉCHEC   anciens journaux"; echecs=$((echecs+1)); }
+
+echo "== Même fichier modifié sur les deux : le premier garde la main"
+cloud
+pc PC-B publier docs commun.txt
+pc PC-B premier docs >"$t/b.txt" & attente=$!
+sleep 4; pc PC-A publier docs commun.txt; a=$(pc PC-A lire docs); wait $attente; b=$(cat "$t/b.txt")
+contient "$a" "BLOQUE commun.txt"; contient "$b" "VERROU PC-A docs/commun.txt"; absent "$b" BLOQUE
 
 echo "== Deux PC sur tous les buckets, sans activité"
 cloud

@@ -38,9 +38,11 @@ Chaque annonce de version est signée. Cirrova refuse une version dont la signat
 
 - Historique de synchro commun à tes PC, corbeille du cloud et anciennes versions des fichiers (avec le versioning
   activé sur le bucket).
-- Avertissement quand un fichier est ouvert ou modifié sur un autre PC. C'est un avertissement, pas un blocage :
-  le dernier enregistrement gagne.
-- Liste des PC, historique et avertissements marchent entre tous les PC qui ont au moins un bucket en commun, même si
+- Un fichier utilisé sur un PC est en lecture seule sur les autres : il s'ouvre, mais ne peut être ni modifié, ni
+  renommé, ni supprimé. Sont détectés les documents ouverts dans Office ou LibreOffice, et tout fichier modifié depuis
+  moins de 5 minutes. Il faut environ 40 secondes pour que les autres PC le sachent : deux ouvertures presque
+  simultanées passent, avec une alerte. Désactivable dans Options.
+- Liste des PC, historique et verrous marchent entre tous les PC qui ont au moins un bucket en commun, même si
   l'un montre un seul bucket et l'autre « (tous les buckets) ».
 - Icônes d'état dans l'Explorateur, en option.
 - Les envois interrompus reprennent au prochain démarrage.

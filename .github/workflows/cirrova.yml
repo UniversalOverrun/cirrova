@@ -86,6 +86,9 @@ jobs:
       - name: Dossiers vides supprimés, renommés et créés
         shell: pwsh
         run: tests/windows/Tester-Dossiers.ps1
+      - name: Fichier utilisé sur un autre PC en lecture seule
+        shell: pwsh
+        run: tests/windows/Tester-Verrou.ps1
 
   essai-installateur:
     needs: fabriquer

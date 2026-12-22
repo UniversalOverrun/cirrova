@@ -80,7 +80,8 @@ public sealed class SuiviCache
         }
         foreach (var (rel, d) in _dernierDirty.ToList())
         {
-            if (maintenant - d > Delai && !attente.Contains(rel)) _dernierDirty.Remove(rel);
+            // Supprimé ou renommé entre-temps : son ancien nom ne doit pas rester verrouillé.
+            if (!_meta.ContainsKey(rel) || (maintenant - d > Delai && !attente.Contains(rel))) _dernierDirty.Remove(rel);
             else utilisation.Add(rel);
         }
         EnAttente = attente;

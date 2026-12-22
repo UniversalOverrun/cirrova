@@ -377,7 +377,7 @@ public sealed class TrayContext : ApplicationContext
     private ToolStripMenuItem MenuOptions()
     {
         var o = new ToolStripMenuItem("Options");
-        o.DropDownItems.Add(new ToolStripMenuItem("Verrou entre PC (prévenir si un fichier est ouvert ailleurs)", null, (_, _) =>
+        o.DropDownItems.Add(new ToolStripMenuItem("Verrou entre PC (lecture seule si un fichier est utilisé ailleurs)", null, (_, _) =>
         {
             _cfg.VerrouEntrePc = !_cfg.VerrouEntrePc;
             _cfg.Enregistrer();
