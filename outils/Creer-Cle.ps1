@@ -41,7 +41,7 @@ try {
         Write-Host '4. Envoie à Claude cette clé PUBLIQUE (elle n''est pas secrète) :' -ForegroundColor Green
         Write-Host ''
         Write-Host $pem
-        Start-Process 'https://github.com/UniversalOverrun/cirrova-windows/settings/secrets/actions/new'
+        Start-Process 'https://github.com/UniversalOverrun/cirrova/settings/secrets/actions/new'
     }
 } catch {
     Write-Host "Erreur : $($_.Exception.Message)" -ForegroundColor Red

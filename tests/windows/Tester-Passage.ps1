@@ -30,7 +30,7 @@ try {
 
     foreach ($v in '0.4.1', '0.4.2') {
         $ancien = Join-Path $env:RUNNER_TEMP "ancien-$v.exe"
-        Invoke-WebRequest "https://github.com/UniversalOverrun/cirrova-windows/releases/download/v$v/Cirrova-Installateur-$v.exe" -OutFile $ancien
+        Invoke-WebRequest "https://github.com/UniversalOverrun/cirrova/releases/download/v$v/Cirrova-Installateur-$v.exe" -OutFile $ancien
         Verifie "installation de la $v" ((Installer $ancien) -eq 0 -and (VersionInstallee) -eq $v)
         Couper
         Cloud

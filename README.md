@@ -5,7 +5,7 @@ dans « Ce PC », sous Windows 10 et 11 (64 bits). Chaque lecteur a sa lettre, s
 
 ## Installer
 
-1. Télécharge `Cirrova-Installateur-….exe` depuis la [dernière version](https://github.com/UniversalOverrun/cirrova-windows/releases/latest).
+1. Télécharge `Cirrova-Installateur-….exe` depuis la [dernière version](https://github.com/UniversalOverrun/cirrova/releases/latest).
 2. Lance-le. Windows peut afficher « Windows a protégé votre ordinateur », car l'installateur n'a pas de certificat
    d'éditeur payant : clique « Informations complémentaires », puis « Exécuter quand même ».
 3. Accepte la demande d'autorisation si elle apparaît. Elle sert une seule fois, à installer le pilote

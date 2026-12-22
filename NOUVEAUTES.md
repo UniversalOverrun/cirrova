@@ -1,5 +1,10 @@
 # Nouveautés de Cirrova
 
+## 0.4.5
+
+- Nouvelle adresse des mises à jour : https://github.com/UniversalOverrun/cirrova. Les versions précédentes y sont redirigées par GitHub.
+- « Rechercher une mise à jour » ne répond plus « Tu as déjà la dernière version » quand l'adresse des versions est introuvable : l'erreur est affichée.
+
 ## 0.4.4
 
 - Changer le réglage du bucket d'un lecteur, par exemple pour « (tous les buckets) », ne fait plus disparaître l'historique de ce PC chez les autres. L'historique déjà retiré du cloud est renvoyé.
