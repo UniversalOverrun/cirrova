@@ -70,6 +70,7 @@ public static class Corbeille
                 var nom = chemin[(i + 1)..];
                 if (Versions.SansVersion(nom) is { } v)
                 {
+                    if (v.Nom == "") continue;   // objet « dossier/ » qui représente un dossier, pas un fichier
                     var cle = dossier == "" ? v.Nom : $"{dossier}/{v.Nom}";
                     if (!versions.TryGetValue(cle, out var l)) versions[cle] = l = new();
                     l.Add(new VersionFichier(nom, v.Date.ToLocalTime(), taille, false));
