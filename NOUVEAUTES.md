@@ -2,6 +2,9 @@
 
 ## 0.4.2
 
+- Un lecteur réglé sur « (tous les buckets) » partage maintenant la liste des PC, l'historique et les verrous. Deux PC se voient dès qu'ils ont un bucket en commun, même avec des réglages différents. Mets à jour tous tes PC.
+- Un PC apparaît chez les autres dès qu'il connecte un lecteur, et la liste s'actualise toute seule. Si un PC ne peut pas se signaler, la fenêtre d'état dit pourquoi.
+- L'historique partagé est envoyé jour par jour, au lieu de renvoyer tout le journal à chaque fois.
 - Dossiers vides supprimés ou renommés qui revenaient au bout de quelques minutes : ils disparaissent maintenant aussi du cloud.
 - Un nouveau dossier vide est enregistré dans le cloud : il reste après un redémarrage et apparaît sur les autres PC. Mets à jour tous tes PC, car une version plus ancienne ne sait pas supprimer ces dossiers.
 
