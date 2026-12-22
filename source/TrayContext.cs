@@ -447,6 +447,12 @@ public sealed class TrayContext : ApplicationContext
                 if (manuel) Bulle($"Tu as déjà la dernière version ({Presence.VersionAppli}).", ToolTipIcon.Info);
                 return;
             }
+            // Une installation qui échoue ne doit pas couper les lecteurs toutes les 30 minutes.
+            if (!manuel && _cfg.MajTentee == annonce.Version && (DateTime.Now - _cfg.MajTenteeLe).Duration() < TimeSpan.FromDays(1))
+            {
+                _derniereRecherche = debut;
+                return;
+            }
             if (manuel) Bulle($"Téléchargement de Cirrova {annonce.Version}…", ToolTipIcon.Info);
             var installateur = await MiseAJour.TelechargerAsync(annonce);
 
@@ -473,6 +479,8 @@ public sealed class TrayContext : ApplicationContext
             _quitter = true;
             var aRemonter = _cfg.Connexions.Where(c => EstMonte(c.Id)).ToList();
             foreach (var c in aRemonter) await DemonterAsync(c);
+            (_cfg.MajTentee, _cfg.MajTenteeLe) = (annonce.Version, DateTime.Now);
+            _cfg.Enregistrer();
             try { MiseAJour.LancerInstallation(installateur, annonce); }
             catch
             {

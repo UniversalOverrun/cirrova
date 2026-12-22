@@ -10,7 +10,9 @@ dans « Ce PC », sous Windows 10 et 11 (64 bits). Chaque lecteur a sa lettre, s
    d'éditeur payant : clique « Informations complémentaires », puis « Exécuter quand même ».
 3. Accepte la demande d'autorisation si elle apparaît. Elle sert une seule fois, à installer le pilote
    [WinFsp](https://winfsp.dev/) ou à retirer une version de Cirrova d'avant l'installateur.
-4. Au premier lancement, ajoute ton lecteur : fournisseur, clés, bucket et lettre.
+4. Choisis les raccourcis (menu Démarrer, Bureau) et le dossier d'installation. Program Files et les lecteurs réseau
+   sont refusés : les mises à jour automatiques n'y marcheraient pas. Pour changer d'avis plus tard, relance l'installateur.
+5. Au premier lancement, ajoute ton lecteur : fournisseur, clés, bucket et lettre.
 
 Si Cirrova est déjà installé, tes lecteurs, tes clés et ton cache sont conservés.
 
@@ -43,7 +45,7 @@ Chaque annonce de version est signée. Cirrova refuse une version dont la signat
 
 ## Où sont les choses
 
-- Appli : `%LOCALAPPDATA%\Programs\Cirrova`
+- Appli : `%LOCALAPPDATA%\Programs\Cirrova`, sauf si tu as choisi un autre dossier
 - Réglages et journaux : `%APPDATA%\Cirrova`
 - Clés : Gestionnaire d'identification de Windows, une entrée par lecteur (`Cirrova:S3:…`)
 - Dans chaque bucket : un dossier interne `.cirrova` (historique, verrous, fiche de chaque PC), masqué dans le lecteur

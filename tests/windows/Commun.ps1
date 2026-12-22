@@ -1,6 +1,7 @@
 ﻿$ErrorActionPreference = 'Stop'
 $Dossier = Join-Path $env:LOCALAPPDATA 'Programs\Cirrova'
 $Exe = Join-Path $Dossier 'Cirrova.exe'
+$Bureau = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Cirrova.lnk'
 $Cle = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Cirrova'
 $Lien = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Cirrova.lnk'
 $Captures = Join-Path (Get-Location) 'captures'
@@ -16,7 +17,8 @@ function Attendre($secondes, [scriptblock]$condition) {
 }
 function AuDemarrage { (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue).Cirrova }
 function Lance { [bool](Get-Process Cirrova -ErrorAction SilentlyContinue) }
-function Installer($fichier) { (Start-Process $fichier -ArgumentList '/S' -Wait -PassThru).ExitCode }
+function Installer($fichier, $options = '') { (Start-Process $fichier -ArgumentList "/S $options".Trim() -Wait -PassThru).ExitCode }
+function Cible($lien) { (New-Object -ComObject WScript.Shell).CreateShortcut($lien).TargetPath }
 function VersionInstallee { [string](Get-Item $Exe).VersionInfo.ProductVersion.Split('+')[0] }
 function Capture($nom) {
     Add-Type -AssemblyName System.Windows.Forms, System.Drawing

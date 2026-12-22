@@ -1,5 +1,11 @@
 # Nouveautés de Cirrova
 
+## 0.4.1
+
+- L'installateur permet de choisir le dossier d'installation. Un dossier protégé par Windows (Program Files) ou un lecteur réseau est refusé, car les mises à jour automatiques n'y marcheraient pas.
+- Raccourcis au choix : menu Démarrer et Bureau.
+- Les mises à jour automatiques gardent le dossier et les raccourcis choisis.
+
 ## 0.4.0
 
 - Un vrai installateur : un seul fichier à lancer, sans droits administrateur sauf pour le pilote WinFsp. Désinstallation depuis les Paramètres de Windows.

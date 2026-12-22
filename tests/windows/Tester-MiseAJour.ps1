@@ -17,7 +17,10 @@ try {
     $lecteur = @{ Id = 'essai001'; Fournisseur = 'AutreS3'; Region = 'us-east-1'; EndpointPerso = 'http://127.0.0.1:5588'; Bucket = 'seau'; Lettre = 'X'; NomAffiche = 'Essai'; MonterAuDemarrage = $true }
     function TemoinLisible { try { [IO.File]::ReadAllText('X:\temoin.txt') -eq 'bonjour' } catch { $false } }
 
-    Verifie 'installation de la 0.4.90' ((Installer "$Essai\ancienne\Cirrova-Installateur-0.4.90.exe") -eq 0 -and (VersionInstallee) -eq '0.4.90')
+    # Dossier choisi et raccourcis décochés : la mise à jour automatique doit les respecter.
+    $Dossier = 'C:\Mes applis\Cirrova'
+    $Exe = "$Dossier\Cirrova.exe"
+    Verifie 'installation de la 0.4.90' ((Installer "$Essai\ancienne\Cirrova-Installateur-0.4.90.exe" "/MENU=0 /BUREAU=0 /D=$Dossier") -eq 0 -and (VersionInstallee) -eq '0.4.90')
 
     # Fenêtre de réglage, avec une plage qui passe minuit.
     EcrireConfig @{ Actives = $true; PlagesSeulement = $true; Jours = 1, 2, 3, 4, 5; Plages = @(@{ Debut = '12:00'; Fin = '13:30' }, @{ Debut = '22:00'; Fin = '06:00' }) }
@@ -45,6 +48,8 @@ try {
     Verifie 'pas encore remplacé pendant le compte à rebours' ((VersionInstallee) -eq '0.4.90')
     Verifie 'nouvelle version installée' (Attendre 120 { (Test-Path $Exe) -and (VersionInstallee) -eq '0.4.91' })
     Verifie 'appli relancée dans la nouvelle version' (Attendre 40 { ((Get-Content (Join-Path $env:APPDATA 'Cirrova\config.json') -Raw | ConvertFrom-Json).DerniereVersion -eq '0.4.91') -and (Lance) })
+    Verifie 'dossier choisi conservé' ((Get-Process Cirrova).Path -eq $Exe -and -not (Test-Path (Join-Path $env:LOCALAPPDATA 'Programs\Cirrova')))
+    Verifie 'aucun raccourci recréé' (-not (Test-Path $Lien) -and -not (Test-Path $Bureau))
     Verifie 'lecteur X: revenu après la mise à jour' (Attendre 45 { TemoinLisible })
     Verifie 'ancien lecteur bien fermé' (-not (Get-Process rclone | Where-Object Id -in $avant))
     Start-Sleep 4; Capture 'apres'

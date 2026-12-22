@@ -124,6 +124,9 @@ public sealed class Config
     public ReglageMaj MisesAJour { get; set; } = new();
     /// <summary>Version lancée la dernière fois, pour annoncer qu'une mise à jour vient d'être installée.</summary>
     public string DerniereVersion { get; set; } = "";
+    /// <summary>Dernière mise à jour automatique lancée : si elle échoue, elle n'est retentée que le lendemain.</summary>
+    public string MajTentee { get; set; } = "";
+    public DateTime MajTenteeLe { get; set; }
 
     public static readonly string[] RegionsOvh =
     {
