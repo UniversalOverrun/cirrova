@@ -63,6 +63,21 @@ pc PC-B premier docs >"$t/b.txt" & attente=$!
 sleep 4; pc PC-A publier docs commun.txt; a=$(pc PC-A lire docs); wait $attente; b=$(cat "$t/b.txt")
 contient "$a" "BLOQUE commun.txt"; contient "$b" "VERROU PC-A docs/commun.txt"; absent "$b" BLOQUE
 
+echo "== Réglage du bucket changé : l'historique reste partagé"
+cloud
+SANS_REGLAGE=1 pc PC-A publier docs avant.txt; pc PC-B publier docs; sleep 1.1
+pc PC-A publier "$tous"; b=$(pc PC-B lire docs); contient "$b" "HISTORIQUE PC-A Ajouté avant.txt"
+pc PC-A publier docs simple.txt; sleep 1.1; pc PC-A publier "$tous" archives/multi.txt
+b=$(pc PC-B lire "$tous")
+contient "$b" "HISTORIQUE PC-A Ajouté docs/simple.txt"; contient "$b" "HISTORIQUE PC-A Ajouté archives/multi.txt"
+
+echo "== Place ouverte dans Roblox Studio"
+cloud
+utiliser PC-A cnx:docs 5591 -- Jeu/place.rbxl Jeu/place.rbxl.lock Jeu/yarn.lock
+find "$t/PC-A" -path '*vfsMeta*' -name place.rbxl -delete   # enregistrée il y a longtemps : seul le .lock l'indique
+pc PC-A publier docs; b=$(pc PC-B lire docs)
+contient "$b" "VERROU PC-A docs/Jeu/place.rbxl"; absent "$b" "rbxl.lock"; contient "$b" "VERROU PC-A docs/Jeu/yarn.lock"
+
 echo "== Deux PC sur tous les buckets, sans activité"
 cloud
 pc PC-A publier "$tous"; pc PC-B publier "$tous"

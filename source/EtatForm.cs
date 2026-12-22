@@ -219,12 +219,14 @@ public sealed class EtatForm : Form
                 }
                 catch (Exception e) { messages.Add($"{c.Lecteur} {e.Message}"); }
             }
-            var cles = lignes.Select(l => l[3]).Where(k => k != "?").Distinct().Count();
+            // Par lecteur : deux clouds différents ont forcément deux clés différentes.
+            var plusieursCles = lignes.Where(l => l[3] != "?").GroupBy(l => l[1]).Where(g => g.Select(l => l[3]).Distinct().Count() > 1).Select(g => g.Key).ToList();
             var noms = lignes.Select(l => l[0]).Distinct(StringComparer.OrdinalIgnoreCase).Count();
             if (messages.Count == 0)
                 messages.Add(noms == 0 ? "Aucun PC trouvé (la liste se remplit toutes les 5 minutes)."
-                    : noms == 1 ? "Un seul PC trouvé. Les autres doivent avoir Cirrova 0.4.2 ou plus."
-                    : cles <= 1 ? $"{noms} PC, tous avec la même clé." : $"{noms} PC, {cles} clés différentes.");
+                    : noms == 1 ? "Un seul PC trouvé. Les autres doivent avoir Cirrova 0.4.3 ou plus."
+                    : plusieursCles.Count == 0 ? $"{noms} PC, avec la même clé pour chaque lecteur."
+                    : $"{noms} PC, clés différentes sur {string.Join(", ", plusieursCles)}.");
         }
         finally { _chargementPc = false; }
         if (IsDisposed || Disposing) return;

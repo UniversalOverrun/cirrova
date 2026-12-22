@@ -33,12 +33,22 @@ public static class Journal
             if (Prefixe(cfg)) Partage.Utiliser(cfg, evenements.Select(e => Decouper(e.Fichier).Bucket).Where(b => b != "").Distinct());
             var buckets = await Partage.BucketsAsync(cfg);
             if (buckets.Count == 0) return Partage.Erreur(cfg) ?? "aucun bucket trouvé";
+            // Journal d'avant la 0.4.4, écrit quand ce lecteur montrait un seul bucket : ses chemins n'ont pas de
+            // bucket. S'il n'y en a qu'un de partagé, c'est forcément celui-là.
+            if (Prefixe(cfg) && buckets.Count == 1)
+            {
+                var compte = Partage.Compte(cfg);
+                evenements = evenements.Select(e => e.Fichier == "" || e.Action == "Erreur" || compte.Contains(Decouper(e.Fichier).Bucket)
+                    ? e : e with { Fichier = $"{buckets[0]}/{e.Fichier}" }).ToList();
+            }
 
             string? erreur = null;
             foreach (var b in buckets)
             {
                 var dossier = Config.Sous(Path.Combine("journal-envoi", cfg.Id, Partage.NomSur(b)));
                 await Task.Run(() => Preparer(cfg, b, b == buckets[0], evenements, dossier));
+                // Rien à partager : surtout ne pas remplacer par du vide ce que le cloud a déjà.
+                if (!Directory.EnumerateFiles(dossier).Any()) continue;
                 // « sync » limité à ces noms : les journaux entiers envoyés par les versions d'avant 0.4.2, et les jours
                 // trop anciens, sont remplacés par les fichiers ci-dessus. Rien d'autre n'est touché.
                 var noms = Directory.EnumerateFiles(cfg.DossierJournal, "*.log").Select(f => "/" + Path.GetFileName(f)).Prepend($"/{cfg.Id}_*.log");
@@ -152,7 +162,29 @@ public static class Journal
 
     private static List<Evenement> LireCePc(Connexion cfg, DateTime depuis) =>
         Directory.EnumerateFiles(cfg.DossierJournal, "*.log").OrderBy(f => f, StringComparer.Ordinal)
-            .SelectMany(f => LireFichier(Environment.MachineName, f, depuis)).ToList();
+            .SelectMany(f =>
+            {
+                var reglage = LireReglage(f);
+                return LireFichier(Environment.MachineName, f, depuis).Select(e => reglage == null ? e : e with { Fichier = Adapter(cfg, reglage, e.Fichier) });
+            }).ToList();
+
+    /// <summary>Note, à côté du journal d'un montage, le réglage du bucket à ce moment : il donne leur sens aux chemins.</summary>
+    public static void NoterReglage(Connexion cfg, string journal) => File.WriteAllText(Path.ChangeExtension(journal, ".bucket"), cfg.Bucket.Trim());
+
+    private static Connexion? LireReglage(string journal)
+    {
+        try { return File.ReadAllText(Path.ChangeExtension(journal, ".bucket")) is { Length: > 0 } b ? new Connexion { Bucket = b } : null; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    /// <summary>Chemin écrit avec un ancien réglage du lecteur → chemin avec le réglage actuel.</summary>
+    private static string Adapter(Connexion cfg, Connexion avant, string fichier)
+    {
+        if (fichier == "" || Prefixe(cfg) == Prefixe(avant)) return fichier;
+        if (Prefixe(cfg)) return $"{avant.Bucket}/{fichier}";
+        var b = cfg.Bucket.Trim() + "/";
+        return fichier.StartsWith(b, StringComparison.Ordinal) ? fichier[b.Length..] : fichier;
+    }
 
     private static IEnumerable<Evenement> LireFichier(string pc, string fichier, DateTime depuis)
     {
@@ -188,6 +220,9 @@ public static class Journal
 
             string? action =
                 niveau.Equals("error", StringComparison.OrdinalIgnoreCase) ? "Erreur" :
+                msg.StartsWith("Directory created", StringComparison.Ordinal) ? "Dossier créé" :
+                msg.StartsWith("Directory deleted", StringComparison.Ordinal) ? "Dossier supprimé" :
+                msg.StartsWith("Directory renamed", StringComparison.Ordinal) ? "Dossier renommé" :
                 msg.Contains("upload succeeded", StringComparison.OrdinalIgnoreCase) ? "Envoyé" :
                 msg.Contains("Copied (new)", StringComparison.OrdinalIgnoreCase) ? "Ajouté" :
                 msg.Contains("Copied (replaced", StringComparison.OrdinalIgnoreCase) ? "Modifié" :
