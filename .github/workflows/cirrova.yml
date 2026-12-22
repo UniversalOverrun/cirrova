@@ -62,6 +62,19 @@ jobs:
           path: essai-maj
           retention-days: 1
 
+  essai-partage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 8.0.x
+      - name: rclone (même version que celle de Cirrova)
+        run: GOTOOLCHAIN=auto GOBIN="$RUNNER_TEMP" go install github.com/rclone/rclone@v1.76.1
+      - name: Deux PC simulés se voient, quel que soit leur réglage
+        run: sudo env "PATH=$PATH" "DOTNET_ROOT=$DOTNET_ROOT" tests/partage/tester.sh "$RUNNER_TEMP/rclone"
+
   essai-rclone:
     runs-on: windows-latest
     timeout-minutes: 15
@@ -70,6 +83,9 @@ jobs:
       - name: Remplacement par renommage sur un vrai lecteur
         shell: pwsh
         run: tests/windows/Tester-Rclone.ps1
+      - name: Dossiers vides supprimés, renommés et créés
+        shell: pwsh
+        run: tests/windows/Tester-Dossiers.ps1
 
   essai-installateur:
     needs: fabriquer
@@ -111,7 +127,7 @@ jobs:
 
   publier:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
-    needs: [fabriquer, essai-rclone, essai-installateur, essai-mise-a-jour]
+    needs: [fabriquer, essai-partage, essai-rclone, essai-installateur, essai-mise-a-jour]
     runs-on: ubuntu-latest
     permissions:
       contents: write

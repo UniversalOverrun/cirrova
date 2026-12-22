@@ -103,7 +103,7 @@ public sealed class EtatForm : Form
 
     private async Task MajAsync()
     {
-        _tour++;
+        if (++_tour % 60 == 0) _ = ChargerPcAsync();
         var lecteurs = new List<string[]>();
         var transferts = new List<string[]>();
         var verrous = new List<string[]>();
@@ -165,7 +165,7 @@ public sealed class EtatForm : Form
         }
         Remplir(_lecteurs, lecteurs);
         Remplir(_transferts, transferts);
-        if (!_cfg.VerrouEntrePc) verrous = new() { new[] { "Verrou entre PC désactivé (Gérer les lecteurs…)", "", "", "", "" } };
+        if (!_cfg.VerrouEntrePc) verrous = new() { new[] { "Verrou entre PC désactivé (menu Options)", "", "", "", "" } };
         Remplir(_verrous, verrous);
         if (IsDisposed || Disposing) return;
         _resume.Text = montes == 0 ? "Aucun lecteur connecté"
@@ -195,22 +195,40 @@ public sealed class EtatForm : Form
         catch { return ""; }
     }
 
+    private bool _chargementPc;
+
     private async Task ChargerPcAsync()
     {
-        if (IsDisposed) return;
-        _etatPc.Text = "Lecture…";
+        if (IsDisposed || _chargementPc) return;
+        _chargementPc = true;
+        if (_pc.Items.Count == 0) _etatPc.Text = "Lecture…";
         var lignes = new List<string[]>();
+        var messages = new List<string>();
         try
         {
-            foreach (var c in _cfg.Connexions.Where(c => c.BucketJournal != null).OrderBy(c => c.Lettre))
-                foreach (var p in await Presence.LireAsync(c))
-                    lignes.Add(new[] { p.PC + (string.Equals(p.PC, Environment.MachineName, StringComparison.OrdinalIgnoreCase) ? " (ce PC)" : ""),
-                        $"{c.NomAffiche} ({c.Lecteur})", p.Version, p.Cle, p.Vu.ToLocalTime().ToString("dd/MM/yyyy HH:mm") });
+            foreach (var c in _cfg.Connexions.OrderBy(c => c.Lettre).ToList())
+            {
+                try
+                {
+                    var (pcs, erreur) = await Presence.LireAsync(c);
+                    foreach (var p in pcs)
+                        lignes.Add(new[] { p.PC + (string.Equals(p.PC, Environment.MachineName, StringComparison.OrdinalIgnoreCase) ? " (ce PC)" : ""),
+                            $"{c.NomAffiche} ({c.Lecteur})", p.Version, p.Cle, p.Vu.ToLocalTime().ToString("dd/MM/yyyy HH:mm") });
+                    if (Presence.DerniereErreur(c) is { } envoi) messages.Add($"{c.Lecteur} ce PC n'a pas pu se signaler ({envoi}).");
+                    else if (erreur != null) messages.Add($"{c.Lecteur} liste illisible ({erreur}).");
+                }
+                catch (Exception e) { messages.Add($"{c.Lecteur} {e.Message}"); }
+            }
             var cles = lignes.Select(l => l[3]).Where(k => k != "?").Distinct().Count();
-            _etatPc.Text = lignes.Count == 0 ? "Aucun PC trouvé (la liste se remplit toutes les 5 minutes)."
-                : cles <= 1 ? "Tous les PC utilisent la même clé." : $"{cles} clés différentes utilisées.";
+            var noms = lignes.Select(l => l[0]).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+            if (messages.Count == 0)
+                messages.Add(noms == 0 ? "Aucun PC trouvé (la liste se remplit toutes les 5 minutes)."
+                    : noms == 1 ? "Un seul PC trouvé. Les autres doivent avoir Cirrova 0.4.2 ou plus."
+                    : cles <= 1 ? $"{noms} PC, tous avec la même clé." : $"{noms} PC, {cles} clés différentes.");
         }
-        catch (Exception e) { _etatPc.Text = e.Message; }
+        finally { _chargementPc = false; }
+        if (IsDisposed || Disposing) return;
+        _etatPc.Text = string.Join("  ", messages);
         Remplir(_pc, lignes);
     }
 }

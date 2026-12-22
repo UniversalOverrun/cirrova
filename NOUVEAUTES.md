@@ -4,6 +4,14 @@
 
 - Fichier « fantôme » : un fichier supprimé pendant qu'il était ouvert pouvait rester bloqué, absent du dossier mais refusé à la création (« existe déjà »). C'est corrigé. Une trace laissée par une ancienne version est mise de côté au démarrage dans le dossier `vfsSetAside` du cache, sans être effacée.
 
+## 0.4.2
+
+- Un lecteur réglé sur « (tous les buckets) » partage maintenant la liste des PC, l'historique et les verrous. Deux PC se voient dès qu'ils ont un bucket en commun, même avec des réglages différents. Mets à jour tous tes PC.
+- Un PC apparaît chez les autres dès qu'il connecte un lecteur, et la liste s'actualise toute seule. Si un PC ne peut pas se signaler, la fenêtre d'état dit pourquoi.
+- L'historique partagé est envoyé jour par jour, au lieu de renvoyer tout le journal à chaque fois.
+- Dossiers vides supprimés ou renommés qui revenaient au bout de quelques minutes : ils disparaissent maintenant aussi du cloud.
+- Un nouveau dossier vide est enregistré dans le cloud : il reste après un redémarrage et apparaît sur les autres PC. Mets à jour tous tes PC, car une version plus ancienne ne sait pas supprimer ces dossiers.
+
 ## 0.4.1
 
 - L'installateur permet de choisir le dossier d'installation. Un dossier protégé par Windows (Program Files) ou un lecteur réseau est refusé, car les mises à jour automatiques n'y marcheraient pas.

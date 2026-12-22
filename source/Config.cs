@@ -21,8 +21,6 @@ public sealed class Connexion
     [JsonIgnore] public List<string> ListeBuckets => Bucket.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
     [JsonIgnore] public bool Multi => !Tous && ListeBuckets.Count > 1;
     [JsonIgnore] public string Chemin => Tous || Multi ? "cnx:" : $"cnx:{Bucket.Trim()}";
-    /// <summary>Bucket qui reçoit l'historique partagé (le premier choisi).</summary>
-    [JsonIgnore] public string? BucketJournal => Tous ? null : ListeBuckets.FirstOrDefault();
     public string Lettre { get; set; } = "S";
     public string NomAffiche { get; set; } = "Cirrova";
     public string Serveur { get; set; } = "CLOUD";
@@ -78,10 +76,6 @@ public sealed class Connexion
         : Path.Combine(EmplacementCache.Trim(), DossierParentCache, NomAffiche.Trim().TrimEnd('.', ' '));
 
     [JsonIgnore] public string DossierJournal => Config.Sous(Path.Combine("journal", Id));
-    [JsonIgnore] public string DossierJournalPartage => Config.Sous(Path.Combine("journal-partage", Id));
-
-    /// <summary>Buckets réels de ce lecteur (vide en mode « tous les buckets »).</summary>
-    [JsonIgnore] public List<string> BucketsConnus => Tous ? new() : ListeBuckets;
 
     /// <summary>« bucket/dossier/fichier » (chemin dans le cloud) → chemin relatif au lecteur, avec des \.</summary>
     public string? RelatifLecteur(string distant)
