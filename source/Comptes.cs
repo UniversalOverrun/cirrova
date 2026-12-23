@@ -216,7 +216,7 @@ public static class Comptes
         if (A("certificate")) return "le certificat du serveur n'est pas valide.";
         if (A("bad network name", "share name cannot be found")) return "ce partage n'existe pas sur le serveur.";
         if (A("directory not found", "ContainerNotFound")) return "ce dossier est introuvable sur le service.";
-        if (A("connection refused", "no such host", "dial tcp", "i/o timeout", "actively refused")) return "serveur injoignable (adresse, port ou connexion Internet).";
+        if (A("connection refused", "no such host", "dial tcp", "i/o timeout", "actively refused", "couldn't connect SSH")) return "serveur injoignable (adresse, port ou connexion Internet).";
         return null;
     }
 }

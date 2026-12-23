@@ -146,6 +146,7 @@ contient "$(tel supprimer fichiers Fichiers/Fini/)" "FAIT Fichiers/Fini/"; [ ! -
 export CONNEXION='{"Fournisseur":"Sftp","Hote":"127.0.0.1","Port":5589,"Utilisateur":"essai","Racine":"Mes docs"}'
 sudo rm -rf "$t/pc"; mkdir -p "$t/pc"/{config,tmp}
 contient "$(pc compte Fichiers essai)" CONNECTE
+tel ecrire fichiers Fichiers/été.txt contenu été >/dev/null
 a=$(pc lire Fichiers); debut "$a" "PC TELEPHONE "; contient "$a" "VERROU TELEPHONE Fichiers/été.txt"; contient "$a" "BLOQUE été.txt"
 contient "$a" "HISTORIQUE TELEPHONE Ajouté été.txt"; contient "$a" "HISTORIQUE TELEPHONE Dossier renommé Projet"; absent "$a" ERREUR
 pc publier Fichiers du-pc.txt; b=$(tel lire); contient "$b" "PC PC-A 9.9.9"; contient "$b" "HISTORIQUE PC-A Ajouté du-pc.txt"; absent "$b" ERREUR

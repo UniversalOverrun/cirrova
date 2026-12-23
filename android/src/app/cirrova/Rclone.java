@@ -220,7 +220,7 @@ public final class Rclone {
         if (contient(e, "certificate")) return new IOException("Le certificat du serveur n'est pas valide.");
         if (contient(e, "bad network name", "share name cannot be found")) return new IOException("Ce partage n'existe pas sur le serveur.");
         if (contient(e, "failed to parse private key", "couldn't parse private key", "ssh: no key found")) return new IOException("Clé privée illisible, ou phrase secrète incorrecte.");
-        if (contient(e, "connection refused", "no such host", "dial tcp", "i/o timeout", "network is unreachable", "connection reset"))
+        if (contient(e, "connection refused", "no such host", "dial tcp", "i/o timeout", "network is unreachable", "connection reset", "couldn't connect ssh"))
             return new ConnexionImpossible("Serveur injoignable (adresse, port ou connexion Internet).");
         return new IOException(e.isEmpty() ? "Erreur inconnue du moteur" : e);
     }
