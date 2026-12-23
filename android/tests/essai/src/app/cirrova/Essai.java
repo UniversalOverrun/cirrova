@@ -39,6 +39,7 @@ public final class Essai extends Instrumentation {
                 case "supprimer": for (String f : liste("fichiers")) tenter(f, () -> DocumentsContract.deleteDocument(c.getContentResolver(), uri(f))); fin(); break;
                 case "renommer": tenter(args.getString("de"), () -> DocumentsContract.renameDocument(c.getContentResolver(), uri(args.getString("de")), args.getString("vers"))); fin(); break;
                 case "dossier": Operations.creerDossier(c, l(), args.getString("parent"), args.getString("nom")); fin(); break;
+                case "seul": seul(); break;
                 case "ancien": ancien(); break;
                 case "publier": publier(); break;
                 case "lire": lire(); break;
@@ -101,6 +102,20 @@ public final class Essai extends Instrumentation {
         for (int i = 0; i < 60 && !Base.get(c).tousLesEnvois().isEmpty(); i++) Thread.sleep(500);
         for (Base.Envoi e : Base.get(c).tousLesEnvois()) dire("ÉCHEC   pas envoyé : " + e.chemin + " " + e.erreur);
         publier();
+    }
+
+    /**
+     * Crée et supprime des dossiers et un fichier juste après un envoi de l'historique, sans rien publier ensuite : l'appli
+     * doit le faire d'elle-même. « attente » : secondes laissées à l'appli avant d'être arrêtée.
+     */
+    private void seul() throws Exception {
+        String nom = args.getString("nom");
+        publier();
+        Operations.creerDossier(c, l(), "docs/", nom);
+        for (String f : liste("fichiers")) tenter(f, () -> DocumentsContract.deleteDocument(c.getContentResolver(), uri(f)));
+        Operations.creerDossier(c, l(), "docs/", nom + "-vide");
+        Operations.supprimer(c, l(), "docs/" + nom + "-vide/");
+        Thread.sleep(1000L * Integer.parseInt(args.getString("attente")));
     }
 
     private void publier() {
