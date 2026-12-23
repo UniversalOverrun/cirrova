@@ -103,11 +103,12 @@ public class TestCompte {
         ok(dernier[0] == f.length() && dernier[1] == f.length() && S3.empreinte(f, "MD5").equals(S3.empreinte(g, "MD5")), "gros fichier, aller et retour");
         ok(etag.equals(info.etag) && c.lister(B, "gros/", true).objets.get(0).etag.equals(etag), "même repère de version partout : " + etag);
         System.out.println("        date gardée : " + (c.memeContenu(info, f) ? "oui" : "non"));
-        long debut = System.currentTimeMillis();
+        r.appeler("core/bwlimit", Rclone.objet("rate", "10M"));   // sinon, fini avant d'être annulé
         refuse("Annulé", "annuler un envoi", () -> c.envoyer(B, "gros/annule.bin", f, null, new S3.Progression() {
             public void avance(long n, long t) { }
             public boolean annule() { return true; }
         }));
+        r.appeler("core/bwlimit", Rclone.objet("rate", "off"));
         f.delete(); g.delete();
 
         c.deplacer(B, "racine.txt", B, "Dossier é/Racine 2.txt");
