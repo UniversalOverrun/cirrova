@@ -65,7 +65,7 @@ case "$(pc PC-A compte Fichiers)" in "ECHEC le serveur ne présente plus la mêm
 contient "$(pc PC-A compte Fichiers "$secret")" CONNECTE   # mot de passe saisi de nouveau : accepté
 echo "== SFTP avec une clé protégée par une phrase"
 "$RCLONE_ESSAI" serve sftp "$t/disque" --addr 127.0.0.1:5703 --user essai --authorized-keys "$t/autorisees" >"$t/sftp-cle.log" 2>&1 & pids+=($!); attendre 5703
-export CONNEXION="{\"Fournisseur\":\"Sftp\",\"Hote\":\"127.0.0.1\",\"Port\":5703,\"Utilisateur\":\"essai\",\"Racine\":\"Mes docs\",\"FichierCle\":\"$t/ssh\"}"
+export CONNEXION="{\"Fournisseur\":\"Sftp\",\"Hote\":\"127.0.0.1\",\"Port\":5703,\"Utilisateur\":\"essai\",\"Racine\":\"/Mes docs\",\"FichierCle\":\"$t/ssh\"}"
 rm -rf "$t"/PC-A; contient "$(pc PC-A compte Fichiers '' 'phrase 1')" CONNECTE; contient "$(pc PC-A compte Fichiers)" CONNECTE
 
 echo "== FTP"

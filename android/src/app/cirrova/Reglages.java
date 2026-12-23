@@ -49,7 +49,10 @@ public final class Reglages {
 
     public static synchronized void supprimer(Context c, String id) {
         List<Lecteur> liste = lecteurs(c);
-        for (Iterator<Lecteur> it = liste.iterator(); it.hasNext(); ) if (it.next().id.equals(id)) it.remove();
+        for (Iterator<Lecteur> it = liste.iterator(); it.hasNext(); ) {
+            Lecteur l = it.next();
+            if (l.id.equals(id)) { it.remove(); Comptes.supprimer(c, l); }
+        }
         enregistrer(c, liste);
         Cles.supprimer(c, id);
     }

@@ -169,7 +169,7 @@ public final class Journal {
             jours.computeIfAbsent(jourUtc(e.date), k -> new StringBuilder())
                  .append(ligne(e.temps, e.niveau, e.detail, e.fichier.substring(bucket.length() + 1)));
         }
-        S3 s3 = l.client(c);
+        Cloud s3 = l.client(c);
         SharedPreferences p = memoire(c);
         String base = Reglages.appareil(c) + "/" + l.id + "_", memo = bucket + "/" + base;
         for (Map.Entry<String, StringBuilder> x : jours.entrySet()) {
@@ -190,7 +190,7 @@ public final class Journal {
     private static void retirerAnciens(Context c, Lecteur l) throws IOException {
         String bucket = memoire(c).getString("anciens|" + l.id, null);
         if (bucket == null) return;
-        S3 s3 = l.client(c);
+        Cloud s3 = l.client(c);
         for (S3.Objet o : s3.lister(bucket, DISTANT + Reglages.appareil(c) + "/android-", false).objets) s3.supprimer(bucket, o.cle, null);
         memoire(c).edit().remove("anciens|" + l.id).apply();
     }
@@ -204,7 +204,7 @@ public final class Journal {
         long limite = System.currentTimeMillis() - JOURS_GARDES * 86400_000L;
         List<String> buckets = Echanges.buckets(c, l);
         if (buckets.isEmpty()) throw new IOException(Echanges.erreur(l));
-        S3 s3 = l.client(c);
+        Cloud s3 = l.client(c);
         for (String b : buckets) {
             File db = creer(new File(dossierCommun(c, l), coder(b)));
             Set<File> gardes = new HashSet<>();

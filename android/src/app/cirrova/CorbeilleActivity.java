@@ -69,12 +69,13 @@ public final class CorbeilleActivity extends Activity {
     private void charger() {
         final Lecteur l = lecteur();
         final long gen = ++generation;
-        etat.setText("Recherche des fichiers supprimés…");
         bandeaux.removeAllViews();
         fichiers.clear();
         adaptateur.clear();
+        if (!l.versionsDisponibles()) { etat.setText(Lecteur.SANS_VERSIONS); return; }
+        etat.setText("Recherche des fichiers supprimés…");
         Ui.tache(this, () -> {
-            S3 s3 = l.client(this);
+            Cloud s3 = l.client(this);
             List<String> buckets = l.tous() ? s3.buckets() : l.buckets();
             Map<String, String> versioning = new LinkedHashMap<>();
             List<Supprime> res = new ArrayList<>();

@@ -64,6 +64,11 @@ public final class OptionsActivity extends Activity {
 
         c.addView(Ui.titre(this, "À propos"));
         c.addView(Ui.bouton(this, "À propos de Cirrova…", v -> aPropos(this)));
+        c.addView(Ui.bouton(this, "Logiciels utilisés…", v -> {
+            try (java.io.InputStream in = getAssets().open("LICENCES.txt")) {
+                Ui.message(this, "Logiciels utilisés", new String(S3.toutLire(in), java.nio.charset.StandardCharsets.UTF_8));
+            } catch (IOException e) { Ui.erreur(this, e); }
+        }));
         setContentView(Ui.defilant(c));
     }
 

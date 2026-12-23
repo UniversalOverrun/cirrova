@@ -7,7 +7,7 @@ on:
     branches: [main]
     paths: ['android/**', '.github/workflows/android.yml']
   pull_request:
-    paths: ['android/**', '.github/workflows/android.yml', 'tests/partage/**', 'source/Partage.cs', 'source/Verrous.cs', 'source/Journal.cs']
+    paths: ['android/**', '.github/workflows/android.yml', 'tests/partage/**', 'source/Partage.cs', 'source/Verrous.cs', 'source/Journal.cs', 'source/Comptes.cs', 'tests/comptes/**']
   workflow_dispatch:
 permissions:
   contents: read
@@ -35,10 +35,28 @@ jobs:
         run: |
           python3 -m venv "$RUNNER_TEMP/moto" && "$RUNNER_TEMP/moto/bin/pip" install -q 'moto[server]'
           "$RUNNER_TEMP/moto/bin/moto_server" -p 5078 >/dev/null 2>&1 &
-          javac -encoding UTF-8 -d "$RUNNER_TEMP/s3" android/src/app/cirrova/S3.java android/tests/TestS3.java
+          javac -encoding UTF-8 -d "$RUNNER_TEMP/s3" android/src/app/cirrova/{S3,Cloud}.java android/tests/TestS3.java
           curl -s --retry 20 --retry-connrefused --retry-delay 1 -X PUT http://127.0.0.1:5078/essai \
             -H 'Authorization: AWS4-HMAC-SHA256 Credential=essai/20260101/us-east-1/s3/aws4_request'
           java -Dfile.encoding=UTF-8 -cp "$RUNNER_TEMP/s3" TestS3 http://127.0.0.1:5078
+
+  moteur:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Serveurs d'essai
+        run: |
+          GOTOOLCHAIN=auto GOBIN="$RUNNER_TEMP" go install github.com/rclone/rclone@v1.76.1 & r=$!
+          sudo apt-get update -qq && sudo apt-get install -y -qq samba >/dev/null
+          python3 -m venv "$RUNNER_TEMP/python" && "$RUNNER_TEMP/python/bin/pip" install -q pyftpdlib==2.2.0 pyopenssl
+          npm install --silent --prefix "$RUNNER_TEMP/azurite" azurite@3
+          curl -sSf -o "$RUNNER_TEMP/json.jar" https://repo1.maven.org/maven2/org/json/json/20240303/json-20240303.jar
+          wait $r
+      - name: SFTP, FTP, WebDAV, SMB, Azure et connexion par le navigateur, avec le code de l'appli
+        run: |
+          android=$(ls "$ANDROID_HOME"/platforms/android-*/android.jar | grep -E 'android-[0-9]+/' | sort -V | tail -1)
+          sudo env "PATH=$RUNNER_TEMP/python/bin:$RUNNER_TEMP/azurite/node_modules/.bin:$PATH" android/tests/moteur.sh "$RUNNER_TEMP/rclone" "$android" "$RUNNER_TEMP/json.jar"
 
   essai-telephone:
     runs-on: ubuntu-latest
@@ -73,7 +91,7 @@ jobs:
 
   publier:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
-    needs: [version, essai-telephone]
+    needs: [version, moteur, essai-telephone]
     runs-on: ubuntu-latest
     permissions:
       contents: write

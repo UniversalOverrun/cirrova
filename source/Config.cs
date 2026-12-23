@@ -77,7 +77,7 @@ public sealed class Connexion
     [JsonIgnore] public string FichierCompte => CompteProvisoire ?? Path.Combine(Config.Sous("comptes"), Id + ".conf");
 
     /// <summary>Ce que montre le lecteur, pour les listes.</summary>
-    [JsonIgnore] public string Contenu => AvecBuckets ? Bucket : (Hote + (Racine == "" ? "" : "/" + Racine)).TrimStart('/') is { Length: > 0 } x ? x : "(tout le compte)";
+    [JsonIgnore] public string Contenu => AvecBuckets ? Bucket : (Hote + (Racine == "" || Racine.StartsWith('/') ? Racine : "/" + Racine)).TrimStart('/') is { Length: > 0 } x ? x : "(tout le compte)";
 
     [JsonIgnore] public string Cible => !EstS3 ? $"{Appli.Nom}:Compte:{Id}" : string.IsNullOrEmpty(CibleIdentifiant) ? $"{Appli.Nom}:S3:{Id}" : CibleIdentifiant;
 

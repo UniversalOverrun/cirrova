@@ -17,7 +17,7 @@ import org.w3c.dom.*;
  * Petit client S3 (signature AWS v4, adresses « chemin » : https://serveur/bucket/clé).
  * Pas de bibliothèque externe : marche pareil sur Android et sur un PC (tests).
  */
-public final class S3 {
+public final class S3 implements Cloud {
 
     public interface Progression {
         void avance(long fait, long total);
@@ -72,7 +72,7 @@ public final class S3 {
 
     // ------------------------------------------------------------------ opérations
 
-    public List<String> buckets() throws IOException {
+    @Override public List<String> buckets() throws IOException {
         Document d = xml(requete("GET", "", "", null, null, null, null));
         List<String> res = new ArrayList<>();
         NodeList l = d.getElementsByTagName("Bucket");
@@ -82,7 +82,7 @@ public final class S3 {
     }
 
     /** Liste un dossier (delimiteur = true) ou tout ce qui commence par prefixe (false). */
-    public Liste lister(String bucket, String prefixe, boolean delimiteur) throws IOException {
+    @Override public Liste lister(String bucket, String prefixe, boolean delimiteur) throws IOException {
         Liste res = new Liste();
         String jeton = null;
         do {
@@ -114,7 +114,7 @@ public final class S3 {
     }
 
     /** Y a-t-il au moins un objet qui commence par ce préfixe ? */
-    public boolean contient(String bucket, String prefixe) throws IOException {
+    @Override public boolean contient(String bucket, String prefixe) throws IOException {
         TreeMap<String, String> q = new TreeMap<>();
         q.put("list-type", "2");
         q.put("max-keys", "1");
@@ -123,7 +123,7 @@ public final class S3 {
     }
 
     /** Infos d'un objet, ou null s'il n'existe pas. */
-    public Objet info(String bucket, String cle) throws IOException {
+    @Override public Objet info(String bucket, String cle) throws IOException {
         try {
             Reponse r = requete("HEAD", bucket, cle, null, null, null, null);
             Objet o = new Objet();
@@ -140,7 +140,7 @@ public final class S3 {
     }
 
     /** Télécharge un objet (ou une version précise) dans un flux. Renvoie l'ETag. */
-    public String telecharger(String bucket, String cle, String versionId, OutputStream sortie, Progression prog) throws IOException {
+    @Override public String telecharger(String bucket, String cle, String versionId, OutputStream sortie, Progression prog) throws IOException {
         TreeMap<String, String> q = null;
         if (versionId != null) { q = new TreeMap<>(); q.put("versionId", versionId); }
         HttpURLConnection c = ouvrir("GET", bucket, cle, q, null, "UNSIGNED-PAYLOAD");
@@ -168,19 +168,19 @@ public final class S3 {
         } finally { c.disconnect(); }
     }
 
-    public byte[] lire(String bucket, String cle) throws IOException {
+    @Override public byte[] lire(String bucket, String cle) throws IOException {
         ByteArrayOutputStream b = new ByteArrayOutputStream();
         telecharger(bucket, cle, null, b, null);
         return b.toByteArray();
     }
 
-    public String ecrire(String bucket, String cle, byte[] donnees, String type) throws IOException {
+    @Override public String ecrire(String bucket, String cle, byte[] donnees, String type) throws IOException {
         Reponse r = requete("PUT", bucket, cle, null, donnees, type, null);
         return sansGuillemets(r.entete("ETag"));
     }
 
     /** Envoie un fichier : en une fois jusqu'à 16 Mo, en morceaux au-delà. Renvoie l'ETag. */
-    public String envoyer(String bucket, String cle, File f, String type, Progression prog) throws IOException {
+    @Override public String envoyer(String bucket, String cle, File f, String type, Progression prog) throws IOException {
         long taille = f.length();
         if (taille <= TAILLE_MORCEAU) return envoyerSimple(bucket, cle, f, 0, taille, type, null, prog, 0, taille);
         // Envoi en plusieurs morceaux
@@ -259,7 +259,7 @@ public final class S3 {
         } finally { c.disconnect(); }
     }
 
-    public void supprimer(String bucket, String cle, String versionId) throws IOException {
+    @Override public void supprimer(String bucket, String cle, String versionId) throws IOException {
         TreeMap<String, String> q = null;
         if (versionId != null) { q = new TreeMap<>(); q.put("versionId", versionId); }
         try { requete("DELETE", bucket, cle, q, null, null, null); }
@@ -267,7 +267,7 @@ public final class S3 {
     }
 
     /** Copie côté serveur (renommer, déplacer, restaurer une version). Limite S3 : 5 Go par copie. */
-    public void copier(String bucketSrc, String cleSrc, String versionSrc, String bucketDst, String cleDst) throws IOException {
+    @Override public void copier(String bucketSrc, String cleSrc, String versionSrc, String bucketDst, String cleDst) throws IOException {
         String source = "/" + bucketSrc + "/" + encoder(cleSrc, false);
         if (versionSrc != null) source += "?versionId=" + encoder(versionSrc, true);
         TreeMap<String, String> h = new TreeMap<>();
@@ -279,7 +279,19 @@ public final class S3 {
             throw new Erreur(500, texte(d.getDocumentElement(), "Code"), texte(d.getDocumentElement(), "Message"));
     }
 
-    public List<Version> versions(String bucket, String prefixe) throws IOException {
+    @Override public void deplacer(String bucketSrc, String cleSrc, String bucketDst, String cleDst) throws IOException {
+        copier(bucketSrc, cleSrc, null, bucketDst, cleDst);
+        supprimer(bucketSrc, cleSrc, null);
+    }
+
+    /** L'ETag d'un objet envoyé en une fois est le MD5 de son contenu. */
+    @Override public boolean memeContenu(Objet o, File f) throws IOException {
+        return o.taille == f.length() && o.etag.equalsIgnoreCase(empreinte(f, "MD5"));
+    }
+
+    @Override public boolean vraisDossiers() { return false; }
+
+    @Override public List<Version> versions(String bucket, String prefixe) throws IOException {
         List<Version> res = new ArrayList<>();
         String marqueCle = null, marqueVersion = null;
         do {
@@ -318,14 +330,14 @@ public final class S3 {
     }
 
     /** « Enabled », « Suspended » ou « » (jamais activé). */
-    public String versioning(String bucket) throws IOException {
+    @Override public String versioning(String bucket) throws IOException {
         TreeMap<String, String> q = new TreeMap<>();
         q.put("versioning", "");
         Document d = xml(requete("GET", bucket, "", q, null, null, null));
         return d == null ? "" : texte(d.getDocumentElement(), "Status");
     }
 
-    public void activerVersioning(String bucket) throws IOException {
+    @Override public void activerVersioning(String bucket) throws IOException {
         TreeMap<String, String> q = new TreeMap<>();
         q.put("versioning", "");
         String corps = "<VersioningConfiguration xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\"><Status>Enabled</Status></VersioningConfiguration>";
@@ -483,6 +495,7 @@ public final class S3 {
                 case "InvalidAccessKeyId": return "Clé d'accès inconnue : vérifie l'Access Key.";
                 case "SignatureDoesNotMatch": return "Clé secrète incorrecte (ou mauvaise région).";
                 case "AccessDenied": return "Accès refusé : cette clé n'a pas les droits sur ce bucket.";
+                case "DossierIntrouvable": return "Ce dossier est introuvable sur le service.";
                 case "NoSuchKey": return "Fichier introuvable dans le cloud (supprimé par un autre appareil ?).";
                 case "AuthorizationHeaderMalformed": return "Région incorrecte pour ce compte.";
                 case "RequestTimeTooSkewed": return "L'heure du téléphone est décalée : active l'heure automatique.";

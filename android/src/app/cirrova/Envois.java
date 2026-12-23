@@ -126,7 +126,7 @@ public final class Envois {
         final long[] derniere = {0};
         try {
             if (conflit(c, l, e, f)) return;
-            S3 s3 = l.client(c);
+            Cloud s3 = l.client(c);
             String etag = s3.envoyer(Chemins.bucket(e.chemin), Chemins.cle(e.chemin), f, Chemins.mime(e.chemin), new S3.Progression() {
                 @Override public void avance(long fait, long total) {
                     etat.fait = fait;
@@ -168,9 +168,10 @@ public final class Envois {
         Base base = Base.get(c);
         Base.EntreeCache ec = base.cache(l.id, e.chemin);
         if (ec == null ? !e.nouveau : ec.etag.isEmpty()) return false;   // remplacement voulu, ou version d'origine inconnue
-        S3.Objet cloud = l.client(c).info(Chemins.bucket(e.chemin), Chemins.cle(e.chemin));
+        Cloud s3 = l.client(c);
+        S3.Objet cloud = s3.info(Chemins.bucket(e.chemin), Chemins.cle(e.chemin));
         if (cloud == null || cloud.etag.isEmpty() || (ec != null && ec.etag.equals(cloud.etag))) return false;
-        if (cloud.taille == f.length() && cloud.etag.equalsIgnoreCase(S3.empreinte(f, "MD5"))) return false;   // même contenu
+        if (s3.memeContenu(cloud, f)) return false;   // même contenu
         String nv = Chemins.recupere(e.chemin, f.lastModified());
         Cache.renommer(c, l.id, e.chemin, nv);
         base.oublierCache(l.id, nv);

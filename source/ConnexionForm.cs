@@ -414,7 +414,10 @@ public sealed class ConnexionForm : Form
             c.Hote = AvecHote(c.Fournisseur) ? _endpoint.Text.Trim() : "";
             c.Port = Serveur(c.Fournisseur) && int.TryParse(_port.Text.Trim(), out var port) ? port : 0;
             c.Utilisateur = AvecCles(c.Fournisseur) ? _cleAcces.Text.Trim() : "";
-            c.Racine = c.AvecBuckets ? "" : _racine.Text.Trim().Replace('\\', '/').Trim('/');
+            var racine = _racine.Text.Trim().Replace('\\', '/');
+            // SFTP et FTP : « / » au début part de la racine du serveur, sinon du dossier de l'utilisateur.
+            var absolu = racine.StartsWith('/') && (c.Fournisseur is Fournisseur.Sftp or Fournisseur.Ftp);
+            c.Racine = c.AvecBuckets ? "" : (absolu ? "/" : "") + racine.Trim('/');
             c.SecuriteFtp = Securites[_securite.SelectedIndex].Valeur;
             c.TypeWebDav = TypesDav[_typeDav.SelectedIndex].Valeur;
             c.FichierCle = c.Fournisseur == Fournisseur.Sftp ? _fichierCle.Text.Trim() : "";

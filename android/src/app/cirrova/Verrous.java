@@ -240,7 +240,7 @@ public final class Verrous {
         List<Verrou> liste = new ArrayList<>();
         String moi = Reglages.appareil(c);
         long t = System.currentTimeMillis();
-        S3 s3 = l.client(c);
+        Cloud s3 = l.client(c);
         for (S3.Objet o : s3.lister(bucket, Chemins.INTERNE + "/verrous/", false).objets) {
             if (!o.cle.endsWith(".json")) continue;
             String k = bucket + "/" + o.cle;

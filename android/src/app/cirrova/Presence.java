@@ -38,7 +38,7 @@ public final class Presence {
         TreeMap<String, Fiche> res = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
         List<String> buckets = Echanges.buckets(c, l);
         if (buckets.isEmpty()) throw new IOException(Echanges.erreur(l));
-        S3 s3 = l.client(c);
+        Cloud s3 = l.client(c);
         for (String b : buckets) for (S3.Objet o : s3.lister(b, Chemins.INTERNE + "/pc/", false).objets) {
             if (!o.cle.endsWith(".json")) continue;
             try {

@@ -57,7 +57,7 @@ public final class Echanges {
     }
 
     private static void chercher(Context c, Lecteur l, Etat e) {
-        final S3 s3;
+        final Cloud s3;
         List<String> compte;
         try {
             s3 = l.client(c);

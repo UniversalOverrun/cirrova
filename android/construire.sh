@@ -3,8 +3,9 @@
 # Usage : construire.sh SORTIE.apk
 #   ANDROID_HOME       dossier du SDK (build-tools et plateforme 34 ou plus)
 #   CLE, MDP           fichier de clé (.jks, alias « cirrova ») et son mot de passe
+#   MOTEUR             dossier du moteur déjà fabriqué (moteur/construire.sh) ; sinon il est fabriqué pour les téléphones (arm64)
 #   VERSION, CODE      remplacent la version écrite dans AndroidManifest.xml (essais)
-#   ESSAI=http://…     copie d'essai : faux GitHub à cette adresse, HTTP permis, tests inclus. Jamais publiée.
+#   ESSAI=http://…     copie d'essai : faux GitHub à cette adresse, tests inclus. Jamais publiée.
 set -euo pipefail
 ici=$(cd "$(dirname "$0")" && pwd)
 sortie=$(realpath -m "$1")
@@ -16,7 +17,7 @@ cp -r "$ici/AndroidManifest.xml" "$ici/res" "$ici/src" "$t/"
 if [ -n "${ESSAI:-}" ]; then
   cp -r "$ici/tests/essai/src/." "$t/src/"
   sed -i "s#>https://api.github.com/repos/[^<]*#>$ESSAI/api#; s#>https://github.com/[^<]*#>$ESSAI/page#" "$t/res/values/strings.xml"
-  sed -i 's#<application#<instrumentation android:name=".Essai" android:targetPackage="app.cirrova" />\n    <application android:usesCleartextTraffic="true"#' "$t/AndroidManifest.xml"
+  sed -i 's#<application#<instrumentation android:name=".Essai" android:targetPackage="app.cirrova" />\n    <application#' "$t/AndroidManifest.xml"
 fi
 version=(); [ -z "${VERSION:-}" ] || version=(--version-name "$VERSION" --version-code "$CODE" --replace-version)
 mkdir -p "$t/gen" "$t/classes" "$(dirname "$sortie")"
@@ -26,7 +27,9 @@ find "$t/src" "$t/gen" -name '*.java' > "$t/sources"
 javac -nowarn -Xlint:-options -encoding UTF-8 -source 8 -target 8 -bootclasspath "$plateforme:$outils/core-lambda-stubs.jar" -d "$t/classes" "@$t/sources"
 (cd "$t/classes" && jar cf "$t/classes.jar" .)
 "$outils/d8" --release --min-api 29 --lib "$plateforme" --output "$t" "$t/classes.jar"
-(cd "$t" && zip -q -X base.apk classes.dex)
+[ -n "${MOTEUR:-}" ] || { MOTEUR=$t/moteur; "$ici/moteur/construire.sh" "$MOTEUR" arm64-v8a; }
+cp -r "$MOTEUR" "$t/lib"; mkdir "$t/assets"; cp "$ici/moteur/LICENCES.txt" "$t/assets/"
+(cd "$t" && zip -q -X -r base.apk classes.dex lib assets)
 "$outils/zipalign" -f -p 4 "$t/base.apk" "$t/aligne.apk"
 export MDP
 "$outils/apksigner" sign --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled true \
