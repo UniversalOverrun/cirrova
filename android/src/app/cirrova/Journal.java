@@ -19,6 +19,7 @@ import org.json.JSONObject;
  */
 public final class Journal {
     private static final int JOURS_GARDES = 45;
+    private static final String ATTENTE = "attente|";   // + lecteur : nombre d'événements pas encore envoyés
     private static final String DISTANT = Chemins.INTERNE + "/journal/";
 
     public static final class Evenement {
@@ -47,11 +48,20 @@ public final class Journal {
 
     // ------------------------------------------------------------------ journal de ce téléphone
 
-    public static synchronized void noter(Context c, Lecteur l, boolean erreur, String msg, String chemin) {
+    /** Note une action et programme son envoi aux autres appareils. */
+    public static void noter(Context c, Lecteur l, boolean erreur, String msg, String chemin) {
+        noterEnvoi(c, l, erreur, msg, chemin);
+        JournalJob.bientot(c);
+    }
+
+    /** Pour la file d'envoi des fichiers, qui publie l'historique elle-même une fois vide. */
+    static synchronized void noterEnvoi(Context c, Lecteur l, boolean erreur, String msg, String chemin) {
         convertir(c, l);
         String objet = chemin == null ? "" : chemin.endsWith("/") ? chemin.substring(0, chemin.length() - 1) : chemin;
         ecrireLigne(new File(dossier(c, l), "evenements-" + new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date()) + ".log"),
                 Dates.isoLocal(System.currentTimeMillis()), erreur ? "error" : "info", msg, objet);
+        SharedPreferences p = memoire(c);
+        p.edit().putLong(ATTENTE + l.id, p.getLong(ATTENTE + l.id, 0) + 1).apply();
     }
 
     private static String ligne(String temps, String niveau, String msg, String objet) {
@@ -111,19 +121,43 @@ public final class Journal {
             Long d = dernierEnvoi.get(l.id);
             if (!forcer && d != null && t - d < 5 * 60_000L) return null;
             dernierEnvoi.put(l.id, t);
-            long limite = t - JOURS_GARDES * 86400_000L;
-            List<Evenement> evenements = lireLocal(c, l, limite);
-            Set<String> utilises = new HashSet<>();
-            for (Evenement e : evenements) if (!e.fichier.isEmpty()) utilises.add(Chemins.bucket(e.fichier));
-            Echanges.utiliser(l, utilises);
-            List<String> buckets = Echanges.buckets(c, l);
-            if (buckets.isEmpty()) return Echanges.erreur(l);
-            try {
-                for (String b : buckets) publier(c, l, b, evenements, limite);
-                retirerAnciens(c, l);
-                return null;
-            } catch (IOException e) { return S3.traduire(e); }
+            long avant = memoire(c).getLong(ATTENTE + l.id, 0);
+            String erreur = publier(c, l, t);
+            // Une action notée pendant l'envoi reste en attente.
+            if (erreur == null) synchronized (Journal.class) {
+                if (memoire(c).getLong(ATTENTE + l.id, 0) == avant) memoire(c).edit().remove(ATTENTE + l.id).apply();
+            }
+            return erreur;
         }
+    }
+
+    /** Des actions de ce téléphone ne sont pas encore dans le cloud. */
+    static boolean enAttente(Context c) {
+        for (Lecteur l : Reglages.lecteurs(c)) if (memoire(c).contains(ATTENTE + l.id)) return true;
+        return false;
+    }
+
+    /** Envoie ce qui est en attente. Faux s'il faut recommencer plus tard. */
+    static boolean publierEnAttente(Context c) {
+        boolean ok = true;
+        for (Lecteur l : Reglages.lecteurs(c))
+            if (memoire(c).contains(ATTENTE + l.id) && publier(c, l, true) != null) ok = false;
+        return ok;
+    }
+
+    private static String publier(Context c, Lecteur l, long t) {
+        long limite = t - JOURS_GARDES * 86400_000L;
+        List<Evenement> evenements = lireLocal(c, l, limite);
+        Set<String> utilises = new HashSet<>();
+        for (Evenement e : evenements) if (!e.fichier.isEmpty()) utilises.add(Chemins.bucket(e.fichier));
+        Echanges.utiliser(l, utilises);
+        List<String> buckets = Echanges.buckets(c, l);
+        if (buckets.isEmpty()) return Echanges.erreur(l);
+        try {
+            for (String b : buckets) publier(c, l, b, evenements, limite);
+            retirerAnciens(c, l);
+            return null;
+        } catch (IOException e) { return S3.traduire(e); }
     }
 
     private static String jourUtc(long ms) { return Dates.isoUtc(ms).substring(0, 10); }

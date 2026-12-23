@@ -108,6 +108,17 @@ contient "$(tel supprimer fichiers docs/Fini/)" "FAIT docs/Fini/"; fichier docs/
 a=$(pc lire docs); contient "$a" "HISTORIQUE TELEPHONE Dossier renommé Projet"; contient "$a" "HISTORIQUE TELEPHONE Dossier supprimé Fini"
 contient "$a" "HISTORIQUE TELEPHONE Supprimé Fini/été.txt"
 
+echo "== Actions sans envoi de fichier : l'historique part tout seul"
+seul() { contient "$1" "HISTORIQUE TELEPHONE Dossier créé $2"; contient "$1" "HISTORIQUE TELEPHONE Supprimé $2.txt"
+  contient "$1" "HISTORIQUE TELEPHONE Dossier créé $2-vide"; contient "$1" "HISTORIQUE TELEPHONE Dossier supprimé $2-vide"; }
+cloud docs/Ouverte.txt x; cloud docs/Fermee.txt x
+contient "$(tel seul nom Ouverte fichiers docs/Ouverte.txt attente 12)" "FAIT docs/Ouverte.txt"
+seul "$(pc lire docs)" Ouverte
+# Appli arrêtée aussitôt : Android la relance pour envoyer l'historique.
+contient "$(tel seul nom Fermee fichiers docs/Fermee.txt attente 0)" "FAIT docs/Fermee.txt"
+for i in $(seq 18); do a=$(pc lire docs); grep -q 'Dossier supprimé Fermee-vide' <<<"$a" && break; sleep 5; done
+seul "$a" Fermee
+
 echo "== Écrans"
 adb logcat -c; echo "$(tel ecrans)" | grep -E 'ok|ÉCHEC'
 plantage=$(adb logcat -d -b crash); if [ -n "$(grep app.cirrova <<<"$plantage")" ]; then echo "ÉCHEC   plantage"; echo "$plantage"; echecs=$((echecs+1)); fi
