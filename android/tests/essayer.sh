@@ -75,7 +75,8 @@ echo "== Le téléphone se signale de lui-même : appli ouverte, puis remplacée
 fiche_seule() { for i in $(seq "$1"); do "$rclone" lsf cnx:docs/.cirrova/pc 2>/dev/null | grep -qx TELEPHONE.json && { echo "ok      $2"; return; }; sleep 1; done; echo "ÉCHEC   $2"; adb logcat -d | grep -i cirrova | tail -20; echecs=$((echecs+1)); }
 adb shell am force-stop app.cirrova; "$rclone" deletefile cnx:docs/.cirrova/pc/TELEPHONE.json
 adb shell am start -W -n app.cirrova/.MainActivity >/dev/null; fiche_seule 20 "signalé à l'ouverture, sans transfert"
-adb shell input keyevent HOME; sleep 2; adb shell am force-stop app.cirrova; "$rclone" deletefile cnx:docs/.cirrova/pc/TELEPHONE.json
+# Pas de « force-stop » ici : Android ne prévient plus une appli arrêtée de force, même de sa propre mise à jour. L'installation l'arrête.
+adb shell input keyevent HOME; sleep 2; "$rclone" deletefile cnx:docs/.cirrova/pc/TELEPHONE.json
 adb install -r "$t/appli.apk" >/dev/null; fiche_seule 60 "signalé après une mise à jour, sans ouvrir l'appli"
 
 echo "== Fichier utilisé sur le PC : lecture seule sur le téléphone"
