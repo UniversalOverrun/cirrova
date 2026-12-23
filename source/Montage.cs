@@ -41,8 +41,7 @@ public sealed class Montage : IDisposable
         if (Monte) return;
         var rclone = Prerequis.CheminRclone() ?? throw new InvalidOperationException("rclone est introuvable.");
         if (!Prerequis.WinFspInstalle()) throw new InvalidOperationException("WinFsp n'est pas installé.");
-        if (Directory.Exists(cfg.Lecteur + "\\"))
-            throw new InvalidOperationException($"{cfg.NomAffiche} : la lettre {cfg.Lecteur} est déjà utilisée (Mountain Duck est peut-être connecté).");
+        if (Lettres.Occupant(cfg.Lecteur[..1]) is { } occupant) throw new LettrePriseException(cfg.NomAffiche, cfg.Lecteur, occupant);
 
         var port = PortLibre();
         var motDePasseRc = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));

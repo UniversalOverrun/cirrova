@@ -45,6 +45,7 @@ internal static class EssaiLecteur
                     }
                     f.Close();
                 }
+                EssaiLettres(Verifie);
                 foreach (var s in services) await ServiceAsync(s.Split(';'), Verifie);
             }
             catch (Exception e) { Verifie("essai", false, e.ToString()); }
@@ -52,6 +53,71 @@ internal static class EssaiLecteur
             hote.Close();
         };
         Application.Run(hote);
+    }
+
+    /// <summary>Les lettres prises dans Windows ne sont pas proposées : disques, lecteur virtuel, lecteur réseau déconnecté.</summary>
+    private static void EssaiLettres(Action<string, bool, string?> verifie)
+    {
+        static void Subst(string arguments) =>
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("subst", arguments) { CreateNoWindow = true })!.WaitForExit();
+        static List<string> Proposees(ConnexionForm f) => Champ<ComboBox>(f, "_lettre").Items.Cast<string>().ToList();
+        const string memorise = @"Network\R";
+        Subst($"S: \"{Path.GetTempPath().TrimEnd('\\')}\"");
+        Microsoft.Win32.Registry.CurrentUser.CreateSubKey(memorise).Dispose();
+        try
+        {
+            var demonte = new Connexion { Lettre = "T", NomAffiche = "Démonté" };
+            using (var f = new ConnexionForm(new Connexion { Lettre = "S" }, new[] { demonte }, nouveau: true))
+            {
+                f.Show();
+                var l = Proposees(f);
+                var windows = Environment.GetLogicalDrives().Select(d => d[..1]).ToList();
+                verifie("lettres : S: bien prise pour l'essai", windows.Contains("S"), string.Join(" ", windows));
+                verifie("lettres : aucune lettre de Windows proposée", !l.Intersect(windows).Any(), string.Join(" ", l));
+                verifie("lettres : lecteur réseau déconnecté non proposé", !l.Contains("R"), string.Join(" ", l));
+                verifie("lettres : lecteur Cirrova démonté non proposé", !l.Contains("T"), string.Join(" ", l));
+                verifie("lettres : première libre choisie", Champ<ComboBox>(f, "_lettre").Text == "U", Champ<ComboBox>(f, "_lettre").Text);
+                Subst("S: /D");
+                Champ<ComboBox>(f, "_lettre").DroppedDown = true;
+                verifie("lettres : S: libérée, proposée à l'ouverture de la liste", Proposees(f).Contains("S"), string.Join(" ", Proposees(f)));
+                verifie("lettres : choix gardé à l'ouverture de la liste", Champ<ComboBox>(f, "_lettre").Text == "U", Champ<ComboBox>(f, "_lettre").Text);
+                f.Close();
+            }
+            Subst($"S: \"{Path.GetTempPath().TrimEnd('\\')}\"");
+            using (var f = new ConnexionForm(new Connexion { Lettre = "S" }, new[] { demonte }, nouveau: false))
+            {
+                f.Show();
+                verifie("lettres : lecteur modifié, sa lettre reste choisie", Champ<ComboBox>(f, "_lettre").Text == "S", Champ<ComboBox>(f, "_lettre").Text);
+                f.Close();
+            }
+            // Lettre prise au moment du montage : rien n'est lancé, l'autre lecteur reste en place.
+            var bloque = new Connexion { Lettre = "S", NomAffiche = "Bloqué" };
+            using (var m = new Montage())
+            {
+                string? occupant = null;
+                try { m.Monter(bloque); } catch (LettrePriseException e) { occupant = e.Occupant; }
+                verifie("lettres : montage interrompu si la lettre est prise", occupant != null && !m.Monte && Directory.Exists("S:\\"), occupant);
+                verifie("lettres : l'occupant est décrit", occupant?.Contains("disque") == true, occupant);
+            }
+            verifie("lettres : lettre libre, rien ne bloque", Lettres.Occupant("U") == null, Lettres.Occupant("U"));
+            verifie("lettres : lecteur réseau déconnecté, le montage reste possible", Lettres.Occupant("R") == null, Lettres.Occupant("R"));
+            using (var f = new LettrePriseForm(bloque, "un disque", new[] { "T" }))
+            {
+                f.Show();
+                verifie("lettres : une autre lettre libre est proposée", f.Lettre == "U", f.Lettre);
+                Bouton(f, "Utiliser cette lettre").PerformClick();
+                verifie("lettres : autre lettre acceptée", f.DialogResult == DialogResult.OK, f.DialogResult.ToString());
+                f.DialogResult = DialogResult.None;
+                Bouton(f, "Réessayer sur S:").PerformClick();
+                verifie("lettres : réessayer", f.DialogResult == DialogResult.Retry, f.DialogResult.ToString());
+                f.Close();
+            }
+        }
+        finally
+        {
+            Subst("S: /D");
+            Microsoft.Win32.Registry.CurrentUser.DeleteSubKey(memorise, false);
+        }
     }
 
     private static async Task ServiceAsync(string[] s, Action<string, bool, string?> verifie)
@@ -116,6 +182,7 @@ internal static class EssaiLecteur
         await Task.Run(() => Directory.Delete(dossier, true));
         V("dossier supprimé", !Directory.Exists(dossier));
         await m.DemonterAsync();
+        V("lettre libérée après le démontage", Lettres.Occupant(c.Lecteur[..1]) == null, Lettres.Occupant(c.Lecteur[..1]));
         V("dossier supprimé sur le serveur", !(await Rclone.ExecuterAvecSortieAsync(c, "lsf", c.Chemin)).Sortie.Contains("Été"));
         Comptes.Supprimer(c);
         Identifiants.Supprimer(c.Cible);

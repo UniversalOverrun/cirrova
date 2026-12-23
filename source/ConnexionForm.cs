@@ -10,6 +10,7 @@ public sealed class ConnexionForm : Form
     private readonly Button _lister = new() { Text = "Lister mes buckets", AutoSize = true, Margin = new Padding(4, 0, 0, 0) };
     private readonly Button _plusieurs = new() { Text = "Choisir plusieurs…", AutoSize = true, Margin = new Padding(4, 0, 0, 0) };
     private string[] _bucketsTrouves = Array.Empty<string>();
+    private readonly string? _lettreGardee;
     private readonly ComboBox _lettre = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 80 };
     private readonly TextBox _nom = new() { Width = 260 };
     private readonly TextBox _cleAcces = new() { Width = 260 };
@@ -90,13 +91,10 @@ public sealed class ConnexionForm : Form
         _endpoint.Text = origine.EstS3 ? origine.EndpointPerso : origine.Hote;
         _bucket.Items.Add(Connexion.TousLesBuckets);
         _bucket.Text = origine.AvecBuckets ? origine.Bucket : "";
-        var prises = autres.Select(a => a.Lettre.ToUpperInvariant()).ToHashSet();
-        for (var c = 'D'; c <= 'Z'; c++)
-        {
-            var l = c.ToString();
-            if (!prises.Contains(l) || l == origine.Lettre.ToUpperInvariant()) _lettre.Items.Add(l);
-        }
-        _lettre.SelectedItem = _lettre.Items.Contains(origine.Lettre.ToUpperInvariant()) ? origine.Lettre.ToUpperInvariant() : _lettre.Items[^1];
+        _lettreGardee = nouveau ? null : origine.Lecteur[..1];
+        RemplirLettres(origine.Lecteur[..1]);
+        // Une clé USB a pu être branchée ou retirée depuis l'ouverture de la fenêtre.
+        _lettre.DropDown += (_, _) => RemplirLettres(_lettre.SelectedItem?.ToString() ?? origine.Lecteur[..1]);
         _nom.Text = origine.NomAffiche;
         _cacheGo.Value = Math.Clamp(origine.CacheMaxGo, 1, 2000);
         _cacheJours.Value = Math.Clamp(origine.CacheJours, 1, 365);
@@ -402,6 +400,20 @@ public sealed class ConnexionForm : Form
 
     private static bool AvecHote(Fournisseur f) => f == Fournisseur.WebDav || Serveur(f);
 
+    /// <summary>Lettres libres : ni prises dans Windows, ni réservées par un autre lecteur de Cirrova, même démonté.</summary>
+    private List<string> LettresLibres() => Lettres.LibresSurCePc(_autres.Select(a => a.Lecteur[..1]), _lettreGardee);
+
+    private void RemplirLettres(string voulue)
+    {
+        var libres = LettresLibres();
+        if (!libres.SequenceEqual(_lettre.Items.Cast<string>()))
+        {
+            _lettre.Items.Clear();
+            _lettre.Items.AddRange(libres.ToArray());
+        }
+        _lettre.SelectedItem = Lettres.Choisir(libres, voulue);
+    }
+
     private Connexion Lire()
     {
         var c = _origine.Copie();
@@ -444,6 +456,8 @@ public sealed class ConnexionForm : Form
             return "Un autre lecteur porte déjà ce nom.";
         if (_autres.Any(a => a.Lettre.Equals(c.Lettre, StringComparison.OrdinalIgnoreCase)))
             return "Un autre lecteur utilise déjà cette lettre.";
+        if (_lettre.SelectedItem == null) return "Toutes les lettres de lecteur sont déjà utilisées sur ce PC : libères-en une dans Windows.";
+        if (!LettresLibres().Contains(c.Lecteur[..1])) return $"La lettre {c.Lecteur} vient d'être prise par un autre lecteur de ce PC : choisis-en une autre.";
         return null;
     }
 

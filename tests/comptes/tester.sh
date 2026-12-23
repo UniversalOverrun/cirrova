@@ -7,7 +7,11 @@ set -euo pipefail
 ici=$(cd "$(dirname "$0")" && pwd)
 export RCLONE_ESSAI=$(realpath "$1") DOTNET_CLI_TELEMETRY_OPTOUT=1
 t=$(mktemp -d); chmod 755 "$t"; echecs=0; pids=()
-trap 'kill "${pids[@]}" 2>/dev/null || true; [ -z "${GARDER:-}" ] || cp -r "$t" "$GARDER"; rm -rf "$t"' EXIT
+trap 'kill "${pids[@]}" 2>/dev/null || true; [ -z "${GARDER:-}" ] || cp -r "$t" "$GARDER"; rm -rf "$t"; echo "${reserves:-}" >/proc/sys/net/ipv4/ip_local_reserved_ports || true' EXIT
+# rclone attend le retour du navigateur sur ce port fixe. Linux peut le donner au hasard à une connexion sortante des essais
+# précédents, et la connexion échoue (« address already in use ») : il est réservé.
+reserves=$(cat /proc/sys/net/ipv4/ip_local_reserved_ports)
+echo "${reserves:+$reserves,}53682" >/proc/sys/net/ipv4/ip_local_reserved_ports || echo "Port 53682 non réservé : l'essai du navigateur peut échouer."
 dotnet build "$ici/../partage/Partage.csproj" -c Release -o "$t/pc" -v q -nologo
 contient() { if grep -qxF -- "$2" <<<"$1"; then echo "ok      $2"; else echo "ÉCHEC   attendu : $2"; echo "$1"; echecs=$((echecs+1)); fi; }
 absent() { if grep -q -- "$2" <<<"$1"; then echo "ÉCHEC   inattendu : $2"; echo "$1"; echecs=$((echecs+1)); else echo "ok      pas de « $2 »"; fi; }

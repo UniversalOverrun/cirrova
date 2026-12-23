@@ -108,6 +108,7 @@ public sealed class TrayContext : ApplicationContext
     private void MonterAuDemarrage()
     {
         var montes = new List<string>();
+        var erreurs = new List<string>();
         var reprise = 0;
         foreach (var c in _cfg.Connexions.OrderBy(c => c.Lettre))
         {
@@ -115,9 +116,12 @@ public sealed class TrayContext : ApplicationContext
             // toujours monté, pour que l'envoi reprenne tout seul.
             var attente = Montage.FichiersEnAttente(c.CheminCache);
             if (!c.MonterAuDemarrage && attente == 0) continue;
-            if (Monter(c, silencieux: true)) { montes.Add($"{c.NomAffiche} ({c.Lecteur})"); reprise += attente; }
+            if (Monter(c, silencieux: true, erreurs)) { montes.Add($"{c.NomAffiche} ({c.Lecteur})"); reprise += attente; }
         }
-        if (montes.Count > 0)
+        // Une seule bulle : la suivante remplacerait l'avertissement. Pas de fenêtre au démarrage de Windows.
+        if (erreurs.Count > 0)
+            Bulle(string.Join("\n", erreurs) + "\nPour réessayer : icône de Cirrova, puis « Monter ».", ToolTipIcon.Warning);
+        else if (montes.Count > 0)
             Bulle("Disponible dans Ce PC : " + string.Join(", ", montes) +
                   (reprise > 0 ? $"\nReprise de l'envoi de {reprise} fichier(s) laissé(s) en attente." : ""), ToolTipIcon.Info);
     }
@@ -150,7 +154,9 @@ public sealed class TrayContext : ApplicationContext
             _menu.Items.Add(new ToolStripSeparator());
             _menu.Items.Add(new ToolStripMenuItem("Tout monter", null, (_, _) =>
             {
-                foreach (var c in _cfg.Connexions.Where(c => !EstMonte(c.Id))) Monter(c, silencieux: false);
+                // Ceux dont la lettre est prise en dernier : leur fenêtre ne retarde pas les autres.
+                foreach (var c in _cfg.Connexions.Where(c => !EstMonte(c.Id)).OrderBy(c => Lettres.Occupant(c.Lecteur[..1]) != null).ToList())
+                    Monter(c, silencieux: false);
             }));
             _menu.Items.Add(new ToolStripMenuItem("Tout démonter", null, async (_, _) =>
             {
@@ -183,7 +189,26 @@ public sealed class TrayContext : ApplicationContext
         }
     }
 
-    private bool Monter(Connexion c, bool silencieux)
+    /// <summary>La lettre est prise : une autre lettre, un nouvel essai, ou rien. L'autre lecteur n'est jamais touché.</summary>
+    private bool LettrePrise(Connexion c, string occupant)
+    {
+        using var f = new LettrePriseForm(c, occupant, _cfg.Connexions.Where(x => x.Id != c.Id).Select(x => x.Lecteur[..1]));
+        var reponse = f.ShowDialog();
+        if (_quitter || reponse == DialogResult.Cancel) return false;
+        if (reponse == DialogResult.OK && f.Lettre is { } lettre)
+        {
+            c.Lettre = lettre;
+            // Les réglages ont pu être relus depuis l'ouverture du menu.
+            if (_cfg.Connexions.Find(x => x.Id == c.Id) is not { } enregistre) return false;
+            enregistre.Lettre = lettre;
+            _cfg.Enregistrer();
+            MenuExplorateur.Appliquer(_cfg);
+        }
+        return EstMonte(c.Id) || Monter(c, silencieux: false);
+    }
+
+    /// <summary>Monte un lecteur. Les erreurs vont dans la liste si elle est donnée, sinon dans une bulle.</summary>
+    private bool Monter(Connexion c, bool silencieux, List<string>? erreurs = null)
     {
         if (!_montages.TryGetValue(c.Id, out var m))
         {
@@ -208,9 +233,11 @@ public sealed class TrayContext : ApplicationContext
             if (!silencieux) Bulle($"« {c.NomAffiche} ({c.Lecteur}) » est disponible dans Ce PC.", ToolTipIcon.Info);
             return true;
         }
+        catch (LettrePriseException ex) when (!silencieux) { return LettrePrise(c, ex.Occupant); }
         catch (Exception ex)
         {
-            Bulle(ex.Message, silencieux ? ToolTipIcon.Warning : ToolTipIcon.Error);
+            if (erreurs != null) erreurs.Add(ex.Message);
+            else Bulle(ex.Message, silencieux ? ToolTipIcon.Warning : ToolTipIcon.Error);
             return false;
         }
         finally { MajInfobulle(); }
