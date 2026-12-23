@@ -251,6 +251,11 @@ public final class Essai extends Instrumentation {
     }
 
     private void unitaires() throws Exception {
+        long midi = java.time.LocalDateTime.of(2026, 1, 1, 12, 0).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli(), min = 60_000L;
+        verifier(EtatAppareil.texte(false, midi - 11 * min, midi).equals("En ligne"), "appareil en ligne");
+        verifier(EtatAppareil.texte(false, midi - 125 * min, midi).equals("Hors ligne depuis 9 h 55"), "PC éteint");
+        verifier(EtatAppareil.texte(true, midi - 1440 * min, midi).equals("Pas utilisé depuis hier à 12 h 00"), "téléphone pas utilisé depuis hier");
+        verifier(EtatAppareil.texte(false, midi - 2880 * min, midi).equals("Hors ligne depuis le 30/12/2025 à 12 h 00"), "PC éteint l'année d'avant");
         PlagesMaj p = PlagesMaj.lire("1|6|1320-360");   // samedi 22:00 → 06:00
         LocalDateTime samedi = LocalDateTime.of(2026, 1, 31, 23, 0);
         verifier(p.autorise(samedi), "plage : samedi 23:00");

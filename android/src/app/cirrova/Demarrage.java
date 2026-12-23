@@ -6,11 +6,12 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 
-/** Au démarrage du téléphone (ou après une mise à jour de l'appli) : reprend les envois interrompus. */
+/** Au démarrage du téléphone (ou après une mise à jour de l'appli) : reprend les envois interrompus, et signale la nouvelle version. */
 public final class Demarrage extends BroadcastReceiver {
     @Override public void onReceive(Context c, Intent i) {
         if (Intent.ACTION_MY_PACKAGE_REPLACED.equals(i.getAction())) {
             MiseAJour.nettoyer(c);
+            PresenceJob.planifier(c);
             App.notifications(c).cancel(3);
             App.notifications(c).notify(4, new Notification.Builder(c, App.CANAL_ENVOIS)
                     .setSmallIcon(android.R.drawable.stat_sys_download_done)

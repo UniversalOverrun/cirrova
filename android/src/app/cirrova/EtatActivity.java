@@ -134,6 +134,8 @@ public final class EtatActivity extends Activity {
         if (appareils.getChildCount() == 0) appareils.addView(Ui.petit(this, "Chargement…"));
         Ui.tache(this, () -> {
             List<String> lignes = new ArrayList<>();
+            List<List<String>> rangs = Arrays.asList(new ArrayList<>(), new ArrayList<>(), new ArrayList<>());
+            long t = System.currentTimeMillis();
             for (Lecteur l : Reglages.lecteurs(this)) {
                 Presence.publier(this, l);
                 String err = Presence.derniereErreur(l);
@@ -142,13 +144,17 @@ public final class EtatActivity extends Activity {
                 try { fiches = Presence.lire(this, l); }
                 catch (java.io.IOException e) { lignes.add("⚠ " + l.nom + " : liste illisible (" + S3.traduire(e) + ")"); continue; }
                 for (Presence.Fiche f : fiches)
-                    lignes.add("• " + f.pc + " (" + l.nom + ")\n   version " + f.version + " · clé " + f.cle + " · vu le " + Dates.complet(f.vu));
+                    rangs.get(EtatAppareil.rang(f.telephone(), f.vu, t)).add("• " + f.pc + " (" + l.nom + ")\n   " + EtatAppareil.texte(f.telephone(), f.vu, t) + "\n   version " + f.version + " · clé " + f.cle + " · vu le " + Dates.complet(f.vu));
             }
-            return lignes;
-        }, lignes -> {
+            lignes.addAll(rangs.get(0));
+            lignes.addAll(rangs.get(1));
+            return Arrays.asList(lignes, rangs.get(2));
+        }, listes -> {
+            List<String> lignes = listes.get(0), eteints = listes.get(1);   // les PC éteints en bas, en gris
             appareils.removeAllViews();
-            if (lignes.isEmpty()) appareils.addView(Ui.texte(this, "Aucun appareil trouvé."));
+            if (lignes.isEmpty() && eteints.isEmpty()) appareils.addView(Ui.texte(this, "Aucun appareil trouvé."));
             for (String t : lignes) appareils.addView(Ui.texte(this, t));
+            for (String t : eteints) { android.widget.TextView v = Ui.texte(this, t); v.setAlpha(0.5f); appareils.addView(v); }
         }, e -> { appareils.removeAllViews(); appareils.addView(Ui.texte(this, "Impossible de lire la liste : " + S3.traduire(e))); });
     }
 }

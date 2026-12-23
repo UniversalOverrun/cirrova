@@ -71,6 +71,13 @@ contient "$b" "PC PC-A 9.9.9"; contient "$b" "VERROU PC-A docs/PC/note.txt"; con
 contient "$b" "HISTORIQUE PC-A Ajouté docs/PC/note.txt"; contient "$b" "HISTORIQUE TELEPHONE Ajouté docs/Avant/ancien.txt"; absent "$b" ERREUR
 [ ! -e "$t/s3/vide/.cirrova" ] && echo "ok      bucket inutilisé laissé intact" || { echo "ÉCHEC   .cirrova dans un bucket inutilisé"; echecs=$((echecs+1)); }
 
+echo "== Le téléphone se signale de lui-même : appli ouverte, puis remplacée par une mise à jour"
+fiche_seule() { for i in $(seq "$1"); do "$rclone" lsf cnx:docs/.cirrova/pc 2>/dev/null | grep -qx TELEPHONE.json && { echo "ok      $2"; return; }; sleep 1; done; echo "ÉCHEC   $2"; adb logcat -d | grep -i cirrova | tail -20; echecs=$((echecs+1)); }
+adb shell am force-stop app.cirrova; "$rclone" deletefile cnx:docs/.cirrova/pc/TELEPHONE.json
+adb shell am start -W -n app.cirrova/.MainActivity >/dev/null; fiche_seule 20 "signalé à l'ouverture, sans transfert"
+adb shell input keyevent HOME; sleep 2; adb shell am force-stop app.cirrova; "$rclone" deletefile cnx:docs/.cirrova/pc/TELEPHONE.json
+adb install -r "$t/appli.apk" >/dev/null; fiche_seule 60 "signalé après une mise à jour, sans ouvrir l'appli"
+
 echo "== Fichier utilisé sur le PC : lecture seule sur le téléphone"
 cloud docs/PC/note.txt cloud
 contient "$(tel ouvrir fichiers docs/PC/note.txt)" "LU cloud"

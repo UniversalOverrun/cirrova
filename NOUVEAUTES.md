@@ -1,5 +1,10 @@
 # Nouveautés de Cirrova
 
+## 0.5.2
+
+- OneDrive : sur un compte sans dossier de départ, ce PC ne pouvait pas se signaler (« directory not found »), ni partager son historique et ses verrous. C'est corrigé.
+- Fenêtre d'état : la liste des PC indique « En ligne » ou « Hors ligne depuis… ». Les PC éteints sont en gris, en bas de la liste. Un PC éteint passe hors ligne au bout d'une douzaine de minutes. Pour un téléphone, qui ne se signale que quand on s'en sert, c'est « Pas utilisé depuis… ».
+
 ## 0.5.1
 
 - Ajout d'un lecteur : la liste ne propose plus les lettres déjà utilisées sur ce PC, que ce soit par un disque, une clé USB ou un lecteur réseau, même déconnecté. La première lettre libre est choisie d'office.

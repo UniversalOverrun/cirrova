@@ -161,11 +161,22 @@ public final class Compte implements Cloud {
     }
 
     @Override public String envoyer(String bucket, String cle, File f, String type, S3.Progression prog) throws IOException {
+        try { envoyer(bucket, cle, f, prog); }
+        catch (S3.Erreur e) {
+            // Sur un OneDrive personnel, le moteur échoue si le premier dossier du chemin n'existe pas, au lieu de le créer.
+            int i = cle.indexOf('/');
+            if (e.http != 404 || i < 0 || !f.exists()) throw e;
+            ecrire(bucket, cle.substring(0, i + 1), new byte[0], null);
+            envoyer(bucket, cle, f, prog);
+        }
+        return "";
+    }
+
+    private void envoyer(String bucket, String cle, File f, S3.Progression prog) throws IOException {
         try {
             moteur.travailler("operations/copyfile", toujours(Rclone.objet("srcFs", f.getParent(), "srcRemote", f.getName(),
                     "dstFs", fs(bucket), "dstRemote", cle)), prog);
         } catch (JSONException e) { throw new IOException(e); }
-        return "";
     }
 
     @Override public void supprimer(String bucket, String cle, String versionId) throws IOException {

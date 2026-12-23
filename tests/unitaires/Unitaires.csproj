@@ -9,6 +9,6 @@
     <NoWarn>$(NoWarn);CA1416</NoWarn>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../../source/Appli.cs;../../source/PlagesMaj.cs;../../source/MiseAJour.cs;../../source/Lettres.cs" />
+    <Compile Include="../../source/Appli.cs;../../source/PlagesMaj.cs;../../source/MiseAJour.cs;../../source/Lettres.cs;../../source/EtatAppareil.cs" />
   </ItemGroup>
 </Project>
