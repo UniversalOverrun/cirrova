@@ -3,7 +3,12 @@ package app.cirrova;
 import android.content.Context;
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.util.Locale;
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -67,8 +72,7 @@ public final class Comptes {
                 case Lecteur.GOOGLE_DRIVE:
                     // Un document Google apparaît comme une page qui l'ouvre dans le navigateur.
                     return p.put("client_id", l.utilisateur).put("client_secret", s.motDePasse).put("scope", "drive").put("export_formats", "link.html");
-                case Lecteur.ONEDRIVE: return p.put("config_type", "onedrive");
-                case Lecteur.DROPBOX: case Lecteur.BOX: return p;
+                case Lecteur.ONEDRIVE: case Lecteur.DROPBOX: case Lecteur.BOX: return p;
                 case Lecteur.WEBDAV:
                     return p.put("url", l.hote).put("vendor", l.typeWebDav).put("user", l.utilisateur).put("pass", s.motDePasse);
             }
@@ -103,11 +107,48 @@ public final class Comptes {
                 String connu = r.appeler("config/get", Rclone.objet("name", ancien)).optString("host_keys");
                 if (!connu.isEmpty()) p.put("host_keys", connu);
             }
-            r.appeler("config/create", Rclone.objet("name", nom, "type", type(l.fournisseur), "parameters", p, "opt", Rclone.objet("obscure", true)),
+            if (l.fournisseur.equals(Lecteur.ONEDRIVE)) connecterOneDrive(r, nom);
+            else r.appeler("config/create", Rclone.objet("name", nom, "type", type(l.fournisseur), "parameters", p, "opt", Rclone.objet("obscure", true)),
                     l.parNavigateur() ? 0 : 120_000);
             return nom;
         } catch (JSONException e) { throw new IOException(e); }
         catch (IOException e) { oublier(r, nom); throw e; }
+    }
+
+    /**
+     * OneDrive : certains comptes ont plusieurs espaces, dont des espaces techniques illisibles. Laissé seul, rclone prend le
+     * premier. On répond donc à ses questions, avec l'espace que Microsoft désigne comme celui de l'utilisateur.
+     */
+    private static void connecterOneDrive(Rclone r, String nom) throws IOException, JSONException {
+        JSONObject etape = r.appeler("config/create", Rclone.objet("name", nom, "type", "onedrive", "parameters", new JSONObject(), "opt", Rclone.objet("nonInteractive", true)), 0);
+        for (int i = 0; !etape.optString("State").isEmpty(); i++) {
+            if (!etape.optString("Error").isEmpty()) throw Rclone.erreur(etape.optString("Error"));
+            if (i > 20) throw new IOException("OneDrive : trop de questions");
+            String reponse = etape.optString("Result");
+            JSONObject question = etape.optJSONObject("Option");
+            if (question != null) {
+                reponse = question.isNull("Default") ? "" : question.optString("Default");
+                if (question.optString("Name").equals("config_driveid")) {
+                    JSONObject jeton = new JSONObject(r.appeler("config/get", Rclone.objet("name", nom)).optString("token"));
+                    String principal = espacePrincipal(jeton.optString("access_token"));
+                    JSONArray choix = question.optJSONArray("Examples");
+                    for (int k = 0; choix != null && k < choix.length(); k++) if (choix.getJSONObject(k).optString("Value").equals(principal)) reponse = principal;
+                }
+            }
+            etape = r.appeler("config/update", Rclone.objet("name", nom, "parameters", new JSONObject(),
+                    "opt", Rclone.objet("nonInteractive", true, "continue", true, "state", etape.optString("State"), "result", reponse)), 0);
+        }
+    }
+
+    private static String espacePrincipal(String jeton) {
+        try {
+            HttpURLConnection h = (HttpURLConnection) new URL("https://graph.microsoft.com/v1.0/me/drive?$select=id").openConnection();
+            h.setConnectTimeout(20_000);
+            h.setReadTimeout(30_000);
+            h.setRequestProperty("Authorization", "Bearer " + jeton);
+            try (InputStream in = h.getInputStream()) { return new JSONObject(new String(S3.toutLire(in), StandardCharsets.UTF_8)).optString("id", "?"); }
+            finally { h.disconnect(); }
+        } catch (IOException | JSONException e) { return "?"; }   // rclone garde alors son choix
     }
 
     /** Vérifie que le compte répond. L'identité d'un serveur SFTP est retenue à la première connexion ; une autre est ensuite refusée. */

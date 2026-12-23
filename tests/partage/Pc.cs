@@ -16,7 +16,7 @@ if (args[0] == "compte")
 {
     try { await Comptes.CreerAsync(c, new SecretsCompte(args.ElementAtOrDefault(2) ?? "", args.ElementAtOrDefault(3) ?? ""), !File.Exists(c.FichierCompte)); }
     catch (InvalidOperationException e) { Console.WriteLine($"REFUS {e.Message}"); return; }
-    if (c.ParNavigateur) { Console.WriteLine("JETON"); return; }   // le vrai service n'est pas joignable pendant les essais
+    if (c.ParNavigateur && Environment.GetEnvironmentVariable("FAUX_INTERNET") == null) { Console.WriteLine("JETON"); return; }   // le vrai service n'est pas joignable pendant les essais
     var (code, erreur) = await Comptes.TesterAsync(c, c.Chemin);
     Console.WriteLine(code == 0 ? "CONNECTE" : $"ECHEC {Comptes.Traduire(erreur) ?? erreur}");
     return;

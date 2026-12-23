@@ -211,6 +211,7 @@ public final class Rclone {
     static IOException erreur(String e) {
         if (contient(e, "object not found")) return new S3.Erreur(404, "NoSuchKey", "");
         if (contient(e, "directory not found", "containernotfound", "blobnotfound")) return new S3.Erreur(404, "DossierIntrouvable", "");
+        if (contient(e, "failed to start auth webserver")) return new IOException("Une autre connexion est déjà en cours dans le navigateur. Termine-la ou annule-la, puis recommence.");
         if (contient(e, "host key mismatch", "no key is pinned")) return new IOException("Le serveur ne présente plus la même identité qu'à la première connexion. Si tu l'as réinstallé, saisis de nouveau le mot de passe pour l'accepter.");
         if (contient(e, "invalid_grant", "empty token", "token expired", "couldn't fetch token", "invalid_client", "didn't find section in config file"))
             return new IOException("La connexion au compte a expiré ou a été refusée : ouvre « Modifier » sur ce lecteur, puis connecte-toi de nouveau.");

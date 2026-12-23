@@ -128,4 +128,17 @@ done
 r=$(export RCLONE_BOX_AUTH_URL=http://127.0.0.1:5718/non RCLONE_BOX_TOKEN_URL=http://127.0.0.1:5718/jeton PATH="$t/navigateur:$PATH"; rm -rf "$t"/PC-A; pc PC-A compte Fichiers)
 case "$r" in REFUS*) echo "ok      refus dans le navigateur signalé";; *) echo "ÉCHEC   refus ignoré : $r"; echecs=$((echecs+1));; esac
 
+echo "== OneDrive et Google Drive : connexion, choix de l'espace et liste, face à un faux service"
+openssl req -x509 -newkey rsa:2048 -nodes -keyout "$t/net.cle" -out "$t/net.pem" -days 2 -subj /CN=essai -addext subjectAltName=DNS:graph.microsoft.com,DNS:www.googleapis.com 2>/dev/null
+python3 "$ici/faux-internet.py" 5719 "$t/net.pem" "$t/net.cle" >"$t/internet.log" & pids+=($!); attendre 5719
+racine=
+for s in OneDrive:ONEDRIVE:Coffre-fort/ GoogleDrive:DRIVE:Budget.url; do IFS=: read -r nom env attendu <<<"$s"
+  rm -rf "$t"/PC-A; export CONNEXION="{\"Fournisseur\":\"$nom\",\"Utilisateur\":\"identifiant\"}"
+  export "RCLONE_${env}_AUTH_URL=http://127.0.0.1:5718/oui" "RCLONE_${env}_TOKEN_URL=http://127.0.0.1:5718/jeton"
+  r=$(export FAUX_INTERNET=oui SSL_CERT_FILE="$t/net.pem" PATH="$t/navigateur:$PATH" HTTPS_PROXY=http://127.0.0.1:5719 https_proxy=http://127.0.0.1:5719; pc PC-A compte Fichiers secret)
+  contient "$r" CONNECTE
+  r=$(export SSL_CERT_FILE="$t/net.pem" HTTPS_PROXY=http://127.0.0.1:5719 https_proxy=http://127.0.0.1:5719; rc PC-A lsf cnx:Fichiers 2>/dev/null); contient "$r" note.txt; contient "$r" "$attendu"
+done
+[ "$echecs" = 0 ] || tail -40 "$t/internet.log"
+
 [ "$echecs" = 0 ] && echo "Tout est bon." || { echo "$echecs échec(s)."; exit 1; }

@@ -57,11 +57,30 @@ public final class Compte implements Cloud {
         return r;
     }
 
+    /**
+     * Tout ce que contient un dossier. Un sous-dossier que le service refuse d'ouvrir (Coffre-fort de OneDrive) ferait échouer
+     * la demande entière : on lit alors dossier par dossier, sans lui.
+     */
+    private List<JSONObject> tout(String fs, String dossier) throws IOException {
+        try { return liste(fs, dossier, true); }
+        catch (S3.Erreur | Rclone.ConnexionImpossible | java.net.SocketTimeoutException e) { throw e; }
+        catch (IOException e) {
+            List<JSONObject> r = new ArrayList<>(liste(fs, dossier, false));
+            for (int i = 0; i < r.size(); i++) {
+                if (!r.get(i).optBoolean("IsDir")) continue;
+                try { r.addAll(liste(fs, r.get(i).optString("Path"), false)); }
+                catch (Rclone.ConnexionImpossible | java.net.SocketTimeoutException x) { throw x; }
+                catch (IOException ignored) { }
+            }
+            return r;
+        }
+    }
+
     @Override public S3.Liste lister(String bucket, String prefixe, boolean delimiteur) throws IOException {
         S3.Liste res = new S3.Liste();
         String p = prefixe == null ? "" : prefixe, dossier = p.substring(0, p.lastIndexOf('/') + 1);
         List<JSONObject> l;
-        try { l = liste(fs(bucket), sansFin(dossier), !delimiteur); }
+        try { l = delimiteur ? liste(fs(bucket), sansFin(dossier), false) : tout(fs(bucket), sansFin(dossier)); }
         catch (S3.Erreur e) {
             if (e.http == 404 && !dossier.isEmpty()) return res;   // en S3, un dossier absent est simplement vide
             throw e;

@@ -70,9 +70,6 @@ public static class Comptes
                 p["export_formats"] = "url";   // un document Google apparaît comme un raccourci qui l'ouvre dans le navigateur
                 Secret("client_secret", s.MotDePasse);
                 break;
-            case Fournisseur.OneDrive:
-                p["config_type"] = "onedrive";
-                break;
             case Fournisseur.Sftp:
                 Serveur();
                 p["shell_type"] = "none";      // fichiers seulement, aucune commande lancée sur le serveur
@@ -143,11 +140,11 @@ public static class Comptes
         {
             using var http = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{port}/"), Timeout = Timeout.InfiniteTimeSpan };
             http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Basic", Convert.ToBase64String(Encoding.ASCII.GetBytes($"cko:{mdpRc}")));
-            async Task Appeler(string commande, object corps)
+            async Task<JsonElement> Appeler(string commande, object corps)
             {
                 using var r = await http.PostAsync(commande, new StringContent(JsonSerializer.Serialize(corps), Encoding.UTF8, "application/json"), arret);
-                if (r.IsSuccessStatusCode) return;
                 var texte = await r.Content.ReadAsStringAsync(arret);
+                if (r.IsSuccessStatusCode) return JsonSerializer.Deserialize<JsonElement>(texte);
                 try { using var doc = JsonDocument.Parse(texte); texte = doc.RootElement.GetProperty("error").GetString() ?? texte; } catch (Exception e) when (e is JsonException or KeyNotFoundException) { }
                 throw new InvalidOperationException(texte);
             }
@@ -159,7 +156,8 @@ public static class Comptes
             }
             // Sans cela, rclone écrirait un nouveau fichier en clair.
             await Appeler("config/unlock", new { configPassword = mdp });
-            await Appeler(nouveau ? "config/create" : "config/update", new
+            if (c.Fournisseur == Fournisseur.OneDrive) await ConnecterOneDriveAsync(Appeler, Section(c), arret);
+            else await Appeler(nouveau ? "config/create" : "config/update", new
             {
                 name = Section(c), type = TypeRclone(c.Fournisseur), parameters = Parametres(c, s), opt = new { obscure = true }
             });
@@ -169,6 +167,46 @@ public static class Comptes
         {
             try { p.Kill(); await p.WaitForExitAsync(CancellationToken.None); } catch (InvalidOperationException) { }
         }
+    }
+
+    /// <summary>
+    /// OneDrive : certains comptes ont plusieurs espaces, dont des espaces techniques illisibles. Laissé seul, rclone prend le
+    /// premier. On répond donc à ses questions, avec l'espace que Microsoft désigne comme celui de l'utilisateur.
+    /// </summary>
+    private static async Task ConnecterOneDriveAsync(Func<string, object, Task<JsonElement>> appeler, string nom, CancellationToken arret)
+    {
+        static string Texte(JsonElement e, string champ) => e.TryGetProperty(champ, out var v) && v.ValueKind != JsonValueKind.Null ? v.ToString() : "";
+        var vide = new Dictionary<string, string>();
+        var etape = await appeler("config/create", new { name = nom, type = "onedrive", parameters = vide, opt = new { nonInteractive = true } });
+        for (var i = 0; Texte(etape, "State") != ""; i++)
+        {
+            if (Texte(etape, "Error") is { Length: > 0 } erreur) throw new InvalidOperationException(erreur);
+            if (i > 20) throw new InvalidOperationException("OneDrive : trop de questions");
+            var reponse = Texte(etape, "Result");
+            if (etape.TryGetProperty("Option", out var question) && question.ValueKind == JsonValueKind.Object)
+            {
+                reponse = Texte(question, "Default");
+                if (reponse is "True" or "False") reponse = reponse.ToLowerInvariant();
+                if (Texte(question, "Name") == "config_driveid")
+                {
+                    var compte = await appeler("config/get", new { name = nom });
+                    var principal = await EspacePrincipalAsync(JsonSerializer.Deserialize<JsonElement>(Texte(compte, "token")).GetProperty("access_token").GetString()!, arret);
+                    if (question.GetProperty("Examples").EnumerateArray().Any(e => Texte(e, "Value") == principal)) reponse = principal;
+                }
+            }
+            etape = await appeler("config/update", new
+            {
+                name = nom, parameters = vide, opt = new Dictionary<string, object> { ["nonInteractive"] = true, ["continue"] = true, ["state"] = Texte(etape, "State"), ["result"] = reponse }
+            });
+        }
+    }
+
+    private static async Task<string> EspacePrincipalAsync(string jeton, CancellationToken arret)
+    {
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
+        http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", jeton);
+        try { return JsonSerializer.Deserialize<JsonElement>(await http.GetStringAsync("https://graph.microsoft.com/v1.0/me/drive?$select=id", arret)).GetProperty("id").GetString() ?? ""; }
+        catch (Exception e) when (e is HttpRequestException or JsonException or KeyNotFoundException) { return ""; }   // rclone garde alors son choix
     }
 
     /// <summary>
@@ -208,6 +246,7 @@ public static class Comptes
     public static string? Traduire(string erreur)
     {
         bool A(params string[] mots) => mots.Any(m => erreur.Contains(m, StringComparison.OrdinalIgnoreCase));
+        if (A("failed to start auth webserver")) return "une autre connexion est déjà en cours dans le navigateur. Termine-la ou annule-la, puis recommence.";
         if (A("host key mismatch")) return "le serveur ne présente plus la même identité qu'à la première connexion. Si tu l'as réinstallé, saisis de nouveau le mot de passe pour l'accepter.";
         if (A("invalid_grant", "empty token", "token expired", "couldn't fetch token", "invalid_client")) return "la connexion au compte a expiré ou a été refusée : clique « Se connecter… ».";
         if (A("unable to authenticate", "530 ", "401 Unauthorized", "logon is invalid", "logon failure", "AuthenticationFailed", "bad username or authentication", "access_denied"))

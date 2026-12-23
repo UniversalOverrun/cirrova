@@ -36,7 +36,7 @@ public class TestCompte {
             s.motDePasse = p.getProperty("secret", "");
             if (p.getProperty("cle") != null) { l.connexionSftp = "clé"; s.cle = fichier(new File(p.getProperty("cle"))); s.phrase = p.getProperty("phrase", ""); }
             System.out.println("== " + p.getProperty("titre", l.fournisseur));
-            if (l.parNavigateur()) navigateur(r, l, s, p.getProperty("refus") != null);
+            if (l.parNavigateur()) navigateur(r, l, s, p.getProperty("refus") != null, p.getProperty("contenu"));
             else if (p.getProperty("usurpe") != null) usurpe(r, l, s, new File(p.getProperty("usurpe")));
             else service(r, l, s, p.getProperty("faux") != null);
         }
@@ -157,7 +157,7 @@ public class TestCompte {
     }
 
     /** Joue le navigateur face au faux service, puis vérifie que le compte est là. */
-    static void navigateur(Rclone r, Lecteur l, Comptes.Secrets s, boolean refus) throws Exception {
+    static void navigateur(Rclone r, Lecteur l, Comptes.Secrets s, boolean refus, String contenu) throws Exception {
         r.oublierLien();
         Thread t = new Thread(() -> {
             try {
@@ -171,6 +171,14 @@ public class TestCompte {
         if (refus) { String e = refus(() -> Comptes.creer(r, l, s, null)); ok(e.contains("refusé"), "refus dans le navigateur : " + e); return; }
         String nom = Comptes.creer(r, l, s, null);
         ok(r.appeler("config/get", Rclone.objet("name", nom)).optString("token").contains("renouveler"), "connecté par le navigateur");
+        if (contenu != null) {
+            l.compte = nom;
+            Comptes.tester(r, l);
+            ok(true, "connexion testée");
+            List<String> noms = new ArrayList<>();
+            for (S3.Objet o : new Compte(r, nom, "", false).lister(Compte.BUCKET, "", false).objets) noms.add(o.cle);
+            ok(noms.contains("note.txt") && noms.contains(contenu), "contenu complet : " + noms);
+        }
         Comptes.oublier(r, nom);
         // Annuler : le moteur est arrêté, la demande en attente se termine et la suivante marche.
         r.oublierLien();
