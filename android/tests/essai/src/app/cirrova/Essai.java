@@ -206,6 +206,8 @@ public final class Essai extends Instrumentation {
      * touche et long visent un texte exact, voir et absent un début de texte.
      */
     private void gestes() throws Exception {
+        getUiAutomation();   // avant l'écran : une liste affichée sans accessibilité ne déclare pas ses lignes comme cliquables
+        for (int i = 0; i < 20 && !c.getSystemService(android.view.accessibility.AccessibilityManager.class).isEnabled(); i++) Thread.sleep(250);
         Activity a = startActivitySync(new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         for (String g : liste("gestes")) {
             String[] x = g.split(" ", 2);
