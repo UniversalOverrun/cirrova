@@ -38,7 +38,16 @@ public final class MainActivity extends Activity {
 
     // Mode « choisir un dossier » : envoi de fichiers partagés, ou déplacement
     private ArrayList<Uri> aEnvoyer;
-    private String aDeplacer, lecteurDeplacement;
+    private List<String> aPlacer;      // éléments à déplacer, ou à copier si « copie »
+    private boolean copie;
+    private String lecteurPlacement;
+
+    // Sélection de plusieurs éléments d'un même dossier (appui long)
+    private final Set<String> selection = new LinkedHashSet<>();
+    private String selectionDans;      // lecteur et dossier où elle a commencé
+    private LinearLayout barreSelection;
+    private TextView texteSelection;
+    private Button boutonAutres;
     private File aEnregistrer;
     private final Runnable surEnvois = () -> Ui.principal.post(this::majEtatEnvois);
     private long generation;
@@ -66,7 +75,7 @@ public final class MainActivity extends Activity {
         adaptateur = new Adaptateur();
         liste.setAdapter(adaptateur);
         liste.setOnItemClickListener((parent, v, pos, id) -> clic(lignes.get(pos)));
-        liste.setOnItemLongClickListener((parent, v, pos, id) -> { menuLigne(lignes.get(pos)); return true; });
+        liste.setOnItemLongClickListener((parent, v, pos, id) -> { appuiLong(lignes.get(pos)); return true; });
         centre.addView(liste);
         vide = Ui.texte(this, "");
         vide.setGravity(Gravity.CENTER);
@@ -89,6 +98,29 @@ public final class MainActivity extends Activity {
         barreChoix.addView(Ui.bouton(this, "Ici", v -> validerChoix()));
         barreChoix.setVisibility(View.GONE);
         racine.addView(barreChoix);
+
+        barreSelection = new LinearLayout(this);
+        barreSelection.setOrientation(LinearLayout.VERTICAL);
+        barreSelection.setPadding(p, 0, p, 0);
+        LinearLayout haut = Ui.ligne(this), bas = Ui.ligne(this);
+        texteSelection = Ui.texte(this, "");
+        haut.addView(texteSelection, Ui.poids(1));
+        haut.addView(Ui.bouton(this, "Tout", v -> toutSelectionner()));
+        haut.addView(Ui.bouton(this, "Annuler", v -> quitterSelection()));
+        bas.addView(Ui.bouton(this, "Copier", v -> placer(new ArrayList<>(selection), true)), Ui.poids(1));
+        bas.addView(Ui.bouton(this, "Déplacer", v -> placer(new ArrayList<>(selection), false)), Ui.poids(1));
+        bas.addView(Ui.bouton(this, "Supprimer", v -> supprimer(new ArrayList<>(selection))), Ui.poids(1));
+        boutonAutres = Ui.bouton(this, "Plus…", v -> { for (Ligne x : lignes) if (selectionnee(x)) { menuLigne(x); return; } });
+        bas.addView(boutonAutres, Ui.poids(1));
+        for (int i = 0; i < bas.getChildCount(); i++) {
+            Button b2 = (Button) bas.getChildAt(i);
+            b2.setSingleLine(true);
+            b2.setPadding(0, 0, 0, 0);
+        }
+        barreSelection.addView(haut);
+        barreSelection.addView(bas);
+        barreSelection.setVisibility(View.GONE);
+        racine.addView(barreSelection);
 
         etatEnvois = Ui.petit(this, "");
         etatEnvois.setPadding(p, Ui.dp(this, 8), p, Ui.dp(this, 8));
@@ -164,6 +196,7 @@ public final class MainActivity extends Activity {
 
     private void afficher(boolean forcer) {
         invalidateOptionsMenu();
+        if (!selection.isEmpty() && !ici().equals(selectionDans)) quitterSelection();
         majPlus();
         if (lecteur == null) { afficherAccueil(); return; }
         setTitle(lecteur.nom);
@@ -246,6 +279,12 @@ public final class MainActivity extends Activity {
         if (lecteur == null || !lecteur.id.equals(l.id)) return;
         lignes.clear();
         lignes.addAll(r);
+        if (!selection.isEmpty()) {   // ce qui a disparu entre-temps n'est plus sélectionné
+            Set<String> presents = new HashSet<>();
+            for (Ligne x : r) presents.add(x.element.chemin);
+            selection.retainAll(presents);
+            majSelection();
+        }
         adaptateur.notifyDataSetChanged();
         if (lignes.isEmpty()) { vide.setText("Dossier vide.\n\nTouche « + » pour y ajouter des fichiers."); vide.setVisibility(View.VISIBLE); }
         else vide.setVisibility(View.GONE);
@@ -284,8 +323,27 @@ public final class MainActivity extends Activity {
                 textes.addView(detail);
                 l.addView(icone);
                 l.addView(textes, Ui.poids(1));
+                // Ni l'un ni l'autre ne prend le focus : sinon la ligne ne répondrait plus au toucher.
+                CheckBox coche = new CheckBox(MainActivity.this);
+                coche.setClickable(false);
+                coche.setFocusable(false);
+                l.addView(coche);
+                TextView menu = Ui.texte(MainActivity.this, "⋮");
+                menu.setTextSize(22);
+                menu.setGravity(Gravity.CENTER);
+                menu.setFocusable(false);
+                l.addView(menu, new LinearLayout.LayoutParams(Ui.dp(MainActivity.this, 44), Ui.dp(MainActivity.this, 44)));
             }
             Ligne x = lignes.get(i);
+            boolean choisie = selectionnee(x);
+            l.setBackgroundColor(choisie ? 0x330050D7 : 0);
+            CheckBox coche = (CheckBox) l.getChildAt(2);
+            coche.setChecked(choisie);
+            coche.setVisibility(!selection.isEmpty() && selectionnable(x) ? View.VISIBLE : View.GONE);
+            View menu = l.getChildAt(3);
+            menu.setContentDescription("Actions pour " + x.nom);
+            menu.setOnClickListener(w -> menuLigne(x));
+            menu.setVisibility(selection.isEmpty() && !enModeChoix() ? View.VISIBLE : View.GONE);
             ((TextView) l.getChildAt(0)).setText(x.icone);
             LinearLayout textes = (LinearLayout) l.getChildAt(1);
             TextView nom = (TextView) textes.getChildAt(0);
@@ -302,6 +360,7 @@ public final class MainActivity extends Activity {
     // ------------------------------------------------------------------ navigation
 
     private void clic(Ligne x) {
+        if (!selection.isEmpty()) { basculer(x); return; }
         if (x.lecteur != null) { ouvrirLecteur(x.lecteur); return; }
         if (x.element.dossier) { dossier = x.element.chemin; afficher(false); return; }
         if (enModeChoix()) { Ui.toast(this, "Choisis un dossier, puis touche « Ici »."); return; }
@@ -319,6 +378,7 @@ public final class MainActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
+        if (!selection.isEmpty()) { quitterSelection(); return; }
         if (lecteur == null) { super.onBackPressed(); return; }
         String racine = Chemins.chemin(lecteur.racine());
         if (dossier.equals(racine)) { lecteur = null; dossier = ""; afficher(false); return; }
@@ -386,6 +446,83 @@ public final class MainActivity extends Activity {
         });
     }
 
+    // ------------------------------------------------------------------ sélection de plusieurs éléments
+
+    private String ici() { return lecteur == null ? "" : Chemins.doc(lecteur, dossier); }
+    /** Un lecteur ou un bucket ne se copie pas, ne se déplace pas et ne se supprime pas comme un dossier. */
+    private static boolean selectionnable(Ligne x) { return x.element != null && !Chemins.cle(x.element.chemin).isEmpty(); }
+    private boolean selectionnee(Ligne x) { return x.element != null && selection.contains(x.element.chemin); }
+
+    private void appuiLong(Ligne x) {
+        if (!selectionnable(x)) { menuLigne(x); return; }
+        if (enModeChoix()) { Ui.toast(this, "Choisis un dossier, puis touche « Ici »."); return; }
+        if (selection.isEmpty()) selectionDans = ici();
+        basculer(x);
+    }
+
+    private void basculer(Ligne x) {
+        if (!selectionnable(x)) return;
+        if (!selection.remove(x.element.chemin)) selection.add(x.element.chemin);
+        majSelection();
+    }
+
+    private void toutSelectionner() {
+        for (Ligne x : lignes) if (selectionnable(x)) selection.add(x.element.chemin);
+        majSelection();
+    }
+
+    private void quitterSelection() {
+        if (selection.isEmpty()) return;
+        selection.clear();
+        majSelection();
+    }
+
+    private void majSelection() {
+        texteSelection.setText(selection.size() + (selection.size() > 1 ? " sélectionnés" : " sélectionné"));
+        boutonAutres.setEnabled(selection.size() == 1);
+        barreSelection.setVisibility(selection.isEmpty() ? View.GONE : View.VISIBLE);
+        majPlus();
+        adaptateur.notifyDataSetChanged();
+    }
+
+    private static String elements(int n) { return n + (n > 1 ? " éléments" : " élément"); }
+    private static String designer(List<String> chemins) {
+        return chemins.size() == 1 ? "« " + Chemins.nom(chemins.get(0)) + " »" : elements(chemins.size());
+    }
+
+    /** Copier ou déplacer : la destination se choisit ensuite, en naviguant jusqu'au dossier. */
+    private void placer(List<String> chemins, boolean copier) {
+        aPlacer = chemins;
+        copie = copier;
+        lecteurPlacement = lecteur.id;
+        aEnvoyer = null;
+        majBarreChoix();
+    }
+
+    /** Même action sur chaque élément. Ce qui est refusé (utilisé ailleurs, nom déjà pris…) est expliqué à la fin. */
+    private void lot(String titre, String fait, List<String> chemins, Operations.Action action) {
+        final Ui.Attente a = new Ui.Attente(this, titre);
+        Ui.tache(this, () -> Operations.lot(chemins, (i, n, ch) -> { a.etape(i, n, Chemins.nom(ch)); return !a.annule; }, action), b -> {
+            a.fermer();
+            afficher(false);
+            if (b.refus.isEmpty()) {
+                if (b.arrete) Ui.toast(this, "Arrêté : " + b.faits + " sur " + b.total + " " + fait + "(s).");
+                else if (b.total > 1) Ui.toast(this, elements(b.faits) + " " + fait + "s.");
+                return;
+            }
+            if (b.total == 1) { Ui.message(this, "Erreur", b.refus.values().iterator().next()); return; }
+            StringBuilder s = new StringBuilder();
+            int n = 0;
+            for (Map.Entry<String, String> r : b.refus.entrySet()) {
+                if (++n > 10) { s.append("… et ").append(b.refus.size() - 10).append(" autre(s)."); break; }
+                s.append("« ").append(Chemins.nom(r.getKey())).append(" » : ").append(r.getValue()).append("\n\n");
+            }
+            int restants = b.total - b.faits - b.refus.size();
+            if (restants > 0) s.append("Arrêté avant les ").append(restants).append(" suivant(s).");
+            Ui.message(this, b.faits + " sur " + b.total + " " + fait + "(s)", s.toString().trim());
+        }, ex -> { a.fermer(); Ui.erreur(this, ex); afficher(false); });
+    }
+
     private void menuLigne(Ligne x) {
         if (x.lecteur != null) { menuLecteur(x.lecteur); return; }
         final Index.Element e = x.element;
@@ -403,16 +540,17 @@ public final class MainActivity extends Activity {
         }
         if (!bucket) {
             choix.add("Renommer…"); actions.add(() -> renommer(e));
-            choix.add("Déplacer…"); actions.add(() -> { aDeplacer = e.chemin; lecteurDeplacement = lecteur.id; aEnvoyer = null; majBarreChoix(); });
+            choix.add("Copier vers…"); actions.add(() -> placer(Collections.singletonList(e.chemin), true));
+            choix.add("Déplacer…"); actions.add(() -> placer(Collections.singletonList(e.chemin), false));
             choix.add("Copier ici une seconde fois"); actions.add(() -> operation("Copie…", () -> Operations.copier(this, lecteur, e.chemin, Chemins.parent(e.chemin))));
-            choix.add("Supprimer"); actions.add(() -> supprimer(e));
+            choix.add("Supprimer"); actions.add(() -> supprimer(Collections.singletonList(e.chemin)));
         }
         if (!e.dossier) {
             choix.add("Anciennes versions…");
             actions.add(() -> startActivity(new Intent(this, VersionsActivity.class).putExtra("lecteur", lecteur.id).putExtra("chemin", e.chemin)));
             choix.add("Propriétés"); actions.add(() -> proprietes(e));
         }
-        new AlertDialog.Builder(this).setTitle(e.nom).setItems(choix.toArray(new String[0]), (d, w) -> actions.get(w).run()).show();
+        new AlertDialog.Builder(this).setTitle(e.nom).setItems(choix.toArray(new String[0]), (d, w) -> { quitterSelection(); actions.get(w).run(); }).show();
     }
 
     private void menuLecteur(Lecteur l) {
@@ -436,11 +574,15 @@ public final class MainActivity extends Activity {
         });
     }
 
-    private void supprimer(Index.Element e) {
-        Ui.confirmer(this, "Supprimer « " + e.nom + " » ?",
-                (e.dossier ? "Le dossier et tout son contenu seront supprimés du cloud, sur tous les appareils." : "Le fichier sera supprimé du cloud, sur tous les appareils.") +
-                "\n\nSi le versioning est activé sur le bucket, tu pourras le récupérer dans la corbeille cloud.",
-                "Supprimer", () -> operation("Suppression…", () -> { Operations.supprimer(this, lecteur, e.chemin); return null; }));
+    private void supprimer(List<String> chemins) {
+        final Lecteur l = lecteur;
+        int dossiers = 0;
+        for (String ch : chemins) if (Chemins.dossier(ch)) dossiers++;
+        String quoi = chemins.size() == 1 ? (dossiers == 1 ? "Le dossier et tout son contenu seront supprimés" : "Le fichier sera supprimé")
+                : dossiers == 0 ? "Ces fichiers seront supprimés" : "Ces éléments seront supprimés, avec tout le contenu des dossiers (" + dossiers + "),";
+        Ui.confirmer(this, "Supprimer " + designer(chemins) + " ?",
+                quoi + " du cloud, sur tous les appareils.\n\nSi le versioning est activé sur le bucket, tu pourras " + (chemins.size() == 1 ? "le" : "les") + " récupérer dans la corbeille cloud.",
+                "Supprimer", () -> { quitterSelection(); lot("Suppression…", "supprimé", chemins, ch -> Operations.supprimer(this, l, ch)); });
     }
 
     private void proprietes(Index.Element e) {
@@ -463,31 +605,36 @@ public final class MainActivity extends Activity {
 
     // ------------------------------------------------------------------ choix d'un dossier (envoi, déplacement)
 
-    private boolean enModeChoix() { return aEnvoyer != null || aDeplacer != null; }
+    private boolean enModeChoix() { return aEnvoyer != null || aPlacer != null; }
 
     private void majBarreChoix() {
         if (aEnvoyer != null) texteChoix.setText("Choisis le dossier où envoyer " + aEnvoyer.size() + " fichier(s).");
-        else if (aDeplacer != null) texteChoix.setText("Choisis où déplacer « " + Chemins.nom(aDeplacer) + " ».");
+        else if (aPlacer != null) texteChoix.setText("Choisis où " + (copie ? "copier " : "déplacer ") + designer(aPlacer) + ".");
         barreChoix.setVisibility(enModeChoix() ? View.VISIBLE : View.GONE);
+        if (enModeChoix()) quitterSelection();
         majPlus();
+        adaptateur.notifyDataSetChanged();
     }
 
-    private void quitterChoix() { aEnvoyer = null; aDeplacer = null; majBarreChoix(); }
+    private void quitterChoix() { aEnvoyer = null; aPlacer = null; majBarreChoix(); }
 
     private void validerChoix() {
         if (lecteur == null || dossier.isEmpty()) { Ui.toast(this, "Ouvre d'abord un lecteur (et un bucket)."); return; }
         if (aEnvoyer != null) { ArrayList<Uri> u = aEnvoyer; quitterChoix(); importer(u); return; }
-        if (aDeplacer != null) {
-            if (!lecteur.id.equals(lecteurDeplacement)) { Ui.toast(this, "Le déplacement se fait dans le même lecteur."); return; }
-            final String de = aDeplacer, vers = dossier;
+        if (aPlacer != null) {
+            if (!lecteur.id.equals(lecteurPlacement)) { Ui.toast(this, (copie ? "La copie" : "Le déplacement") + " se fait dans le même lecteur."); return; }
+            final Lecteur l = lecteur;
+            final List<String> chemins = aPlacer;
+            final String vers = dossier;
             quitterChoix();
-            operation("Déplacement…", () -> Operations.deplacer(this, lecteur, de, vers, Chemins.nom(de)));
+            if (copie) lot("Copie…", "copié", chemins, ch -> Operations.copier(this, l, ch, vers));
+            else lot("Déplacement…", "déplacé", chemins, ch -> Operations.deplacer(this, l, ch, vers, Chemins.nom(ch)));
         }
     }
 
     // ------------------------------------------------------------------ envoi de fichiers du téléphone
 
-    private void majPlus() { plus.setVisibility(enModeChoix() || Reglages.lecteurs(this).isEmpty() ? View.GONE : View.VISIBLE); }
+    private void majPlus() { plus.setVisibility(enModeChoix() || !selection.isEmpty() || Reglages.lecteurs(this).isEmpty() ? View.GONE : View.VISIBLE); }
 
     /** Bouton « + » : dans un dossier, l'envoi y va directement ; ailleurs, la destination est demandée ensuite. */
     private void menuAjouter() {
@@ -535,7 +682,7 @@ public final class MainActivity extends Activity {
     /** Où envoyer ? Les derniers dossiers utilisés d'abord, sinon on parcourt. */
     private void choisirDestination(ArrayList<Uri> uris) {
         final List<Destinations.Destination> recentes = Destinations.recentes(this);
-        Runnable parcourir = () -> { aEnvoyer = uris; aDeplacer = null; majBarreChoix(); };
+        Runnable parcourir = () -> { aEnvoyer = uris; aPlacer = null; majBarreChoix(); };
         if (recentes.isEmpty()) { parcourir.run(); return; }
         List<String> choix = new ArrayList<>();
         for (Destinations.Destination d : recentes) choix.add("📁  " + d.nom());

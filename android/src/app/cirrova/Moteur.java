@@ -10,6 +10,7 @@ import java.util.concurrent.*;
 public final class Moteur {
     private static ScheduledExecutorService ex;
     private static long derniereFiche;
+    private static ScheduledFuture<?> calme;
     public static volatile long derniereUtilisation;
 
     public static synchronized void demarrer(Context c) {
@@ -22,6 +23,13 @@ public final class Moteur {
 
     /** Appelé à chaque utilisation (écran de l'appli, appli Fichiers) : les tâches de fond restent actives 5 minutes. */
     public static void utilise() { derniereUtilisation = System.currentTimeMillis(); }
+
+    /** Fait « r » quand plus rien ne l'a demandé depuis « ms » millisecondes. */
+    static synchronized void apresCalme(Runnable r, long ms) {
+        if (ex == null) return;
+        if (calme != null) calme.cancel(false);
+        calme = ex.schedule(r, ms, TimeUnit.MILLISECONDS);
+    }
 
     public static void tourVerrous(Context c) {
         final Context app = c.getApplicationContext();

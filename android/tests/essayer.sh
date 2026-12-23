@@ -79,6 +79,21 @@ debut "$(tel supprimer fichiers docs/PC/)" "REFUSE docs/PC/ : « note.txt » est
 debut "$(tel renommer de docs/PC/note.txt vers autre.txt)" "REFUSE docs/PC/note.txt : « note.txt » est utilisé sur PC-A"
 fichier docs/PC/note.txt cloud
 
+echo "== Plusieurs fichiers et dossiers à la fois"
+for f in Lot/a Lot/b Lot/c Lot/Sous/d Cible/x PC/libre; do cloud "docs/$f.txt" "$f"; done
+lot="touche $(tel nom | sed -n 's/^NOM //p')|touche docs|touche Lot"
+gestes() { tel gestes gestes "$1" | grep -E 'ok|ÉCHEC|écran'; }
+gestes "$lot|long a.txt|voir 1 sélectionné|touche b.txt|touche Sous|voir 3 sélectionnés|touche b.txt|voir 2 sélectionnés|touche b.txt|touche Copier|voir Choisis où copier 3 éléments|retour|touche Cible|touche Ici|voir Sous|voir a.txt|voir b.txt"
+fichier docs/Cible/a.txt Lot/a; fichier docs/Cible/b.txt Lot/b; fichier docs/Cible/Sous/d.txt Lot/Sous/d; fichier docs/Cible/c.txt ABSENT; fichier docs/Lot/a.txt Lot/a
+gestes "$lot|long a.txt|touche c.txt|touche Déplacer|voir Choisis où déplacer 2 éléments|retour|touche Cible|touche Ici|voir 1 sur 2 déplacé|voir « a.txt » : « a.txt » existe déjà|touche OK|voir c.txt"
+fichier docs/Cible/c.txt Lot/c; fichier docs/Lot/c.txt ABSENT; fichier docs/Lot/a.txt Lot/a
+gestes "$lot|long b.txt|touche Plus…|voir Ouvrir avec…|voir Enregistrer sur le téléphone…|retour|voir 1 sélectionné|retour|absent 1 sélectionné|touche Actions pour b.txt|voir Enregistrer sur le téléphone…|retour|voir a.txt"
+gestes "$lot|long b.txt|touche Tout|touche Supprimer|voir Supprimer 3 éléments|touche Supprimer|voir Dossier vide"
+fichier docs/Lot/a.txt ABSENT; fichier docs/Lot/b.txt ABSENT; fichier docs/Lot/Sous/d.txt ABSENT; fichier docs/Cible/b.txt Lot/b
+gestes "${lot%Lot}PC|long libre.txt|touche note.txt|touche Supprimer|voir Supprimer 2 éléments|touche Supprimer|voir 1 sur 2 supprimé|voir « note.txt » : « note.txt » est utilisé sur PC-A|touche OK|absent libre.txt"
+fichier docs/PC/libre.txt ABSENT; fichier docs/PC/note.txt cloud
+a=$(pc lire docs); contient "$a" "HISTORIQUE TELEPHONE Supprimé Lot/b.txt"; contient "$a" "HISTORIQUE TELEPHONE Ajouté Cible/b.txt"
+
 echo "== Le cloud a changé entre-temps : rien n'est écrasé"
 contient "$(tel ouvrir fichiers docs/note.txt)" "LU original"
 cloud docs/note.txt 'version du PC'
@@ -92,6 +107,17 @@ contient "$(tel renommer de docs/Projet/ vers Fini)" "FAIT docs/Projet/"; fichie
 contient "$(tel supprimer fichiers docs/Fini/)" "FAIT docs/Fini/"; fichier docs/Fini/été.txt ABSENT
 a=$(pc lire docs); contient "$a" "HISTORIQUE TELEPHONE Dossier renommé Projet"; contient "$a" "HISTORIQUE TELEPHONE Dossier supprimé Fini"
 contient "$a" "HISTORIQUE TELEPHONE Supprimé Fini/été.txt"
+
+echo "== Actions sans envoi de fichier : l'historique part tout seul"
+seul() { contient "$1" "HISTORIQUE TELEPHONE Dossier créé $2"; contient "$1" "HISTORIQUE TELEPHONE Supprimé $2.txt"
+  contient "$1" "HISTORIQUE TELEPHONE Dossier créé $2-vide"; contient "$1" "HISTORIQUE TELEPHONE Dossier supprimé $2-vide"; }
+cloud docs/Ouverte.txt x; cloud docs/Fermee.txt x
+contient "$(tel seul nom Ouverte fichiers docs/Ouverte.txt attente 12)" "FAIT docs/Ouverte.txt"
+seul "$(pc lire docs)" Ouverte
+# Appli arrêtée aussitôt : Android la relance pour envoyer l'historique.
+contient "$(tel seul nom Fermee fichiers docs/Fermee.txt attente 0)" "FAIT docs/Fermee.txt"
+for i in $(seq 18); do a=$(pc lire docs); grep -q 'Dossier supprimé Fermee-vide' <<<"$a" && break; sleep 5; done
+seul "$a" Fermee
 
 echo "== Écrans"
 adb logcat -c; echo "$(tel ecrans)" | grep -E 'ok|ÉCHEC'

@@ -1,5 +1,14 @@
 # Nouveautés de Cirrova pour Android
 
+## 0.4.0
+
+- Sélection de plusieurs fichiers et dossiers : appui long sur le premier, puis touche les autres. « Tout » prend tout le dossier. Le lot se copie, se déplace ou se supprime en une fois.
+- Un élément refusé (utilisé sur un autre appareil, nom déjà pris) n'arrête pas les autres : la liste des refus s'affiche à la fin.
+- Nouveau bouton « ⋮ » à droite de chaque ligne : ouvrir, partager, enregistrer sur le téléphone, renommer, anciennes versions… (l'ancien menu de l'appui long). Il est aussi dans « Plus… » quand un seul élément est sélectionné.
+- « Copier vers… » : copie un fichier ou un dossier où tu veux dans le même lecteur.
+- Copier un fichier pas encore envoyé dans le cloud est refusé avec une explication, au lieu de copier une ancienne version.
+- Les suppressions, dossiers créés, renommages et copies faits sur le téléphone apparaissent en quelques secondes dans l'historique des PC, même si tu quittes l'appli aussitôt.
+
 ## 0.3.0
 
 - Bouton « + » toujours visible : fichiers, photos et vidéos, appareil photo, nouveau dossier.

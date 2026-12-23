@@ -116,7 +116,7 @@ public final class Envois {
         File f = new File(e.fichier);
         if (!f.exists()) {
             base.annulerEnvoi(e.lecteur, e.chemin);
-            Journal.noter(c, l, true, "Fichier local disparu avant l'envoi", e.chemin);
+            Journal.noterEnvoi(c, l, true, "Fichier local disparu avant l'envoi", e.chemin);
             return;
         }
         final Etat etat = new Etat();
@@ -145,14 +145,14 @@ public final class Envois {
             }
             base.cache(l.id, e.chemin, e.fichier, etag, f.length());
             base.terminerEnvoi(e);
-            Journal.noter(c, l, false, e.nouveau ? "Copied (new)" : "Copied (replaced existing)", e.chemin);
+            Journal.noterEnvoi(c, l, false, e.nouveau ? "Copied (new)" : "Copied (replaced existing)", e.chemin);
             lecteursTouches.add(l.id);
             Index.invalider(l, Chemins.parent(e.chemin));
             Fournisseur.notifier(c, l, Chemins.parent(e.chemin));
         } catch (IOException ex) {
             long delai = Math.min(600_000L, 10_000L << Math.min(e.essais, 6));
             base.echecEnvoi(e, S3.traduire(ex), System.currentTimeMillis() + delai);
-            if (e.essais == 0 || e.essais % 5 == 4) Journal.noter(c, l, true, "Échec de l'envoi : " + S3.traduire(ex), e.chemin);
+            if (e.essais == 0 || e.essais % 5 == 4) Journal.noterEnvoi(c, l, true, "Échec de l'envoi : " + S3.traduire(ex), e.chemin);
             lecteursTouches.add(l.id);
         } finally {
             enCours = null;

@@ -140,7 +140,13 @@ public final class Operations {
     }
 
     public static String copier(Context c, Lecteur l, String de, String versDossier) throws IOException {
+        if (Chemins.cle(de).isEmpty()) throw new IOException("Un bucket ne se copie pas depuis l'appli.");
+        if (versDossier.isEmpty()) throw new IOException("Choisis un dossier dans un bucket.");
         boolean dossier = Chemins.dossier(de);
+        // La copie se fait dans le cloud : elle oublierait ce que le téléphone n'a pas encore envoyé.
+        for (Base.Envoi e : Base.get(c).envois("lecteur=?", new String[]{l.id}))
+            if (dossier ? e.chemin.startsWith(de) : e.chemin.equals(de))
+                throw new IOException("« " + Chemins.nom(e.chemin) + " » n'est pas encore envoyé dans le cloud : attends la fin de l'envoi, puis recommence.");
         String vers = versDossier + nomLibre(c, l, versDossier, Chemins.nom(de), dossier) + (dossier ? "/" : "");
         S3 s3 = l.client(c);
         if (dossier) {
@@ -159,5 +165,33 @@ public final class Operations {
         Index.invalider(l, versDossier);
         Fournisseur.notifier(c, l, versDossier);
         return vers;
+    }
+
+    // ------------------------------------------------------------------ plusieurs éléments à la fois
+
+    interface Action { void faire(String chemin) throws IOException; }
+    interface Suivi { boolean continuer(int fait, int total, String chemin); }
+
+    /** Résultat d'un lot : un élément refusé n'empêche pas les autres. */
+    static final class Bilan {
+        int total, faits;
+        final Map<String, String> refus = new LinkedHashMap<>();   // chemin → raison
+        boolean arrete;                                            // par l'utilisateur, ou réseau coupé
+    }
+
+    static Bilan lot(List<String> chemins, Suivi suivi, Action action) {
+        Bilan b = new Bilan();
+        b.total = chemins.size();
+        for (int i = 0; i < b.total; i++) {
+            String ch = chemins.get(i);
+            if (!suivi.continuer(i, b.total, ch)) { b.arrete = true; break; }
+            try { action.faire(ch); b.faits++; }
+            catch (IOException e) {
+                b.refus.put(ch, S3.traduire(e));
+                // Réseau coupé : inutile d'attendre un échec pour chacun des suivants.
+                if (e.getClass() != IOException.class && !(e instanceof S3.Erreur)) { b.arrete = true; break; }
+            }
+        }
+        return b;
     }
 }
