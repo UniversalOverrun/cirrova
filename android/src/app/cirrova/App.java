@@ -34,7 +34,7 @@ public final class App extends Application {
             if (avant != null) avant.uncaughtException(t, e);
         });
         registerActivityLifecycleCallbacks(new ActivityLifecycleCallbacks() {
-            @Override public void onActivityStarted(Activity a) { visible++; }
+            @Override public void onActivityStarted(Activity a) { if (visible++ == 0) Presence.signaler(a, 60_000L); }   // appli ouverte : visible des autres tout de suite
             @Override public void onActivityStopped(Activity a) { visible--; }
             @Override public void onActivityCreated(Activity a, Bundle b) { }
             @Override public void onActivityResumed(Activity a) { }

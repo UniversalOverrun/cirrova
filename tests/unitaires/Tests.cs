@@ -42,6 +42,15 @@ Verifie("lettres : le lecteur modifié garde la sienne", Lettres.Libres(prises, 
 Verifie("lettres : rien après, la dernière avant", Lettres.Choisir(new[] { "E", "I" }, "S") == "I");
 Verifie("lettres : plus aucune libre", Lettres.Choisir(Array.Empty<string>(), "S") == null);
 
+// ---------- État des appareils ----------
+var maintenant = new DateTime(2026, 1, 1, 12, 0, 0);
+Verifie("appareil : deux passages espacés de 5 minutes ne suffisent pas", EtatAppareil.De(false, maintenant.AddMinutes(-11), maintenant) == (0, "En ligne"));
+Verifie("appareil : horloge en avance", EtatAppareil.De(false, maintenant.AddMinutes(3), maintenant) == (0, "En ligne"));
+Verifie("appareil : PC éteint", EtatAppareil.De(false, maintenant.AddMinutes(-125), maintenant) == (2, "Hors ligne depuis 9 h 55"));
+Verifie("appareil : éteint hier, l'année d'avant", EtatAppareil.De(false, maintenant.AddDays(-1), maintenant) == (2, "Hors ligne depuis hier à 12 h 00"));
+Verifie("appareil : éteint depuis plus longtemps", EtatAppareil.De(false, maintenant.AddDays(-2), maintenant) == (2, "Hors ligne depuis le 30/12/2025 à 12 h 00"));
+Verifie("appareil : téléphone", EtatAppareil.De(true, maintenant.AddMinutes(-125), maintenant) == (1, "Pas utilisé depuis 9 h 55"));
+
 // ---------- Annonce signée ----------
 using var cle = ECDsa.Create(ECCurve.NamedCurves.nistP256);
 var publique = cle.ExportSubjectPublicKeyInfoPem();

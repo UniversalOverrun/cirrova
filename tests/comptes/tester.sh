@@ -142,6 +142,11 @@ for s in OneDrive:ONEDRIVE:Coffre-fort/ GoogleDrive:DRIVE:Budget.url; do IFS=: r
   r=$(export FAUX_INTERNET=oui SSL_CERT_FILE="$t/net.pem" PATH="$t/navigateur:$PATH" HTTPS_PROXY=http://127.0.0.1:5719 https_proxy=http://127.0.0.1:5719; pc PC-A compte Fichiers secret)
   contient "$r" CONNECTE
   r=$(export SSL_CERT_FILE="$t/net.pem" HTTPS_PROXY=http://127.0.0.1:5719 https_proxy=http://127.0.0.1:5719; rc PC-A lsf cnx:Fichiers 2>/dev/null); contient "$r" note.txt; contient "$r" "$attendu"
+  [ "$nom" = OneDrive ] || continue
+  # Aucun dossier .cirrova dans ce compte tout neuf : le premier PC qui se signale doit le créer.
+  reseau() { SSL_CERT_FILE="$t/net.pem" HTTPS_PROXY=http://127.0.0.1:5719 https_proxy=http://127.0.0.1:5719 "$@"; }
+  r=$(reseau pc PC-A publier Fichiers); absent "$r" ERREUR
+  contient "$(reseau pc PC-A lire Fichiers)" "PC PC-A 9.9.9"
 done
 [ "$echecs" = 0 ] || tail -40 "$t/internet.log"
 

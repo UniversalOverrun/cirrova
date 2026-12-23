@@ -121,7 +121,7 @@ public static class Recuperation
         var actuel = Path.Combine(c.CheminCache, "vfsMeta", DossierActuel, rel.Replace('/', Path.DirectorySeparatorChar));
         if (File.Exists(actuel) && Lire(actuel) is not { Dirty: false }) cible = NomRecupere(rel, fiche.ModTime);
 
-        (code, err) = await Rclone.ExecuterAsync(c, "copyto", local, $"cnx:{cible}", "--retries", "2", "--low-level-retries", "3");
+        (code, err) = await Rclone.EcrireAsync(c, $"cnx:{cible}", "copyto", local, $"cnx:{cible}", "--retries", "2", "--low-level-retries", "3");
         if (code != 0) throw new InvalidOperationException(err);
         return cible;
     }

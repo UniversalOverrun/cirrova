@@ -4,12 +4,13 @@ import android.content.Context;
 import java.util.concurrent.*;
 
 /**
- * Tâches de fond tant que l'appli tourne : verrous (30 s), historique (5 min), fiche de l'appareil (30 min),
+ * Tâches de fond tant que l'appli tourne : verrous (30 s), historique (5 min), fiche de l'appareil (5 min),
  * mises à jour (voir MajJob). Seules les mises à jour tournent quand personne n'utilise le cloud.
  */
 public final class Moteur {
     private static ScheduledExecutorService ex;
-    private static long derniereFiche;
+    /** Un appareil se signale à cet intervalle tant qu'il sert, comme un PC : voir EtatAppareil. */
+    static final long FICHE = 5 * 60_000L;
     private static ScheduledFuture<?> calme;
     public static volatile long derniereUtilisation;
 
@@ -40,15 +41,12 @@ public final class Moteur {
         try {
             long t = System.currentTimeMillis();
             boolean actif = t - derniereUtilisation < 5 * 60_000L;
+            if (actif) Presence.signaler(c, FICHE);
             for (Lecteur l : Reglages.lecteurs(c)) {
                 Verrous.tour(c, l, actif);
                 if (actif) Journal.publier(c, l, false);
             }
             if (!actif) return;
-            if (t - derniereFiche > 30 * 60_000L) {
-                derniereFiche = t;
-                for (Lecteur l : Reglages.lecteurs(c)) Presence.publier(c, l);
-            }
             if (t - App.debut > 2 * 60_000L) MiseAJour.automatique(c);
         } catch (Exception ignored) { }
     }

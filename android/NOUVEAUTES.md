@@ -1,5 +1,11 @@
 # Nouveautés de Cirrova pour Android
 
+## 0.5.1
+
+- Le téléphone se signale aux autres appareils, avec sa version, dès l'ouverture de l'appli et après une mise à jour, sans attendre. Il recommence toutes les 5 minutes tant que tu t'en sers, au lieu de 30.
+- OneDrive : sur un compte sans dossier de départ, le téléphone ne pouvait pas se signaler, ni partager son historique et ses verrous. C'est corrigé.
+- État de la synchro : chaque appareil est « En ligne », « Hors ligne depuis… » ou, pour un téléphone, « Pas utilisé depuis… ». Les PC éteints sont en gris, en bas de la liste.
+
 ## 0.5.0
 
 - Nouveaux services, les mêmes que sur Windows : Google Drive, OneDrive, Dropbox, Box, Azure Blob Storage, SFTP, FTP et FTPS, WebDAV (Nextcloud, ownCloud…) et SMB (NAS, partage Windows). Backblaze B2, Amazon S3 et Google Cloud Storage ont leur propre choix dans la liste. Tes lecteurs actuels ne changent pas.

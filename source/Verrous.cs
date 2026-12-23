@@ -111,7 +111,8 @@ public sealed class GestionVerrous
             await File.WriteAllTextAsync(temp, JsonSerializer.Serialize(fiche));
             try
             {
-                var (code, err) = await Rclone.ExecuterAsync(_c, "copyto", temp, $"{Distant(b)}/{NomFiche}", "--retries", "1", "--low-level-retries", "2");
+                var destination = $"{Distant(b)}/{NomFiche}";
+                var (code, err) = await Rclone.EcrireAsync(_c, destination, "copyto", temp, destination, "--retries", "1", "--low-level-retries", "2");
                 DerniereErreur = code == 0 ? null : err;
                 if (code == 0) _publie[b] = (signature, maintenant);
             }
@@ -228,7 +229,8 @@ public static class Presence
             var erreur = buckets.Count == 0 ? Partage.Erreur(c) : null;
             foreach (var b in buckets)
             {
-                var (code, err) = await Rclone.ExecuterAsync(c, "copyto", temp, $"{Distant(b)}/{Environment.MachineName}.json", "--retries", "1");
+                var destination = $"{Distant(b)}/{Environment.MachineName}.json";
+                var (code, err) = await Rclone.EcrireAsync(c, destination, "copyto", temp, destination, "--retries", "1");
                 if (code != 0) erreur = Journal.DerniereLigne(err, code);
             }
             _erreurs[c.Id] = erreur;

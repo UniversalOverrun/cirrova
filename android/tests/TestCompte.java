@@ -178,6 +178,12 @@ public class TestCompte {
             List<String> noms = new ArrayList<>();
             for (S3.Objet o : new Compte(r, nom, "", false).lister(Compte.BUCKET, "", false).objets) noms.add(o.cle);
             ok(noms.contains("note.txt") && noms.contains(contenu), "contenu complet : " + noms);
+            if (l.fournisseur.equals(Lecteur.ONEDRIVE)) {
+                // Compte tout neuf, sans dossier .cirrova : la première fiche doit le créer.
+                Cloud k = new Compte(r, nom, "", false);
+                for (String f : new String[]{".cirrova/pc/A.json", ".cirrova/verrous/A.json", ".cirrova/pc/A.json"}) k.ecrire(Compte.BUCKET, f, o("{}"), null);
+                ok(new String(k.lire(Compte.BUCKET, ".cirrova/pc/A.json"), StandardCharsets.UTF_8).equals("{}") && k.contient(Compte.BUCKET, ".cirrova/verrous/"), "première fiche dans un compte neuf");
+            }
         }
         Comptes.oublier(r, nom);
         // Annuler : le moteur est arrêté, la demande en attente se termine et la suivante marche.

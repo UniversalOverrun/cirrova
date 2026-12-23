@@ -299,4 +299,17 @@ public static class Rclone
         await sortie;
         return (p.ExitCode, (await erreur).Trim());
     }
+
+    /// <summary>
+    /// Comme ExecuterAsync, pour écrire à « destination » (cnx:bucket/dossier/…). Sur un OneDrive personnel, rclone échoue si le
+    /// premier dossier du chemin n'existe pas, au lieu de le créer : on le crée, puis on recommence.
+    /// </summary>
+    public static async Task<(int Code, string Erreur)> EcrireAsync(Connexion cfg, string destination, params string[] args)
+    {
+        var res = await ExecuterAsync(cfg, args);
+        var parties = destination.Split('/');
+        if (res.Code == 0 || parties.Length < 3 || !res.Erreur.Contains("directory not found", StringComparison.OrdinalIgnoreCase)) return res;
+        await ExecuterAsync(cfg, "mkdir", $"{parties[0]}/{parties[1]}", "--retries", "1");   // un autre appareil a pu le créer entre-temps
+        return await ExecuterAsync(cfg, args);
+    }
 }

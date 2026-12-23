@@ -54,7 +54,8 @@ public static class Journal
                 var noms = Directory.EnumerateFiles(cfg.DossierJournal, "*.log").Select(f => "/" + Path.GetFileName(f)).Prepend($"/{cfg.Id}_*.log");
                 var liste = Path.Combine(Path.GetTempPath(), $"Cirrova-journal-{cfg.Id}.txt");
                 await File.WriteAllLinesAsync(liste, noms);
-                var (code, err) = await Rclone.ExecuterAsync(cfg, "sync", dossier, $"{DossierDistant(b)}/{Environment.MachineName}",
+                var destination = $"{DossierDistant(b)}/{Environment.MachineName}";
+                var (code, err) = await Rclone.EcrireAsync(cfg, destination, "sync", dossier, destination,
                     "--include-from", liste, "--size-only", "--retries", "2", "--low-level-retries", "3");
                 if (code != 0) erreur = DerniereLigne(err, code);
             }

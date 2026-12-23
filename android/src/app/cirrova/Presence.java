@@ -10,12 +10,37 @@ import org.json.JSONObject;
 
 /** Fiche de chaque appareil (.cirrova/pc/NOM.json de chaque bucket partagé), lue par la fenêtre d'état de l'appli Windows. */
 public final class Presence {
-    public static final class Fiche { public String pc, utilisateur, version, cle; public long vu; }
+    public static final class Fiche { public String pc, utilisateur, version, cle; public long vu; boolean telephone() { return version.endsWith("Android"); } }
 
     private static final Map<String, String> erreurs = new ConcurrentHashMap<>();
 
     /** Pourquoi ce téléphone n'a pas pu se signaler aux autres (null si tout va bien). */
     public static String derniereErreur(Lecteur l) { return erreurs.get(l.id); }
+
+    private static long derniere;
+
+    /** Signale ce téléphone sur tous ses lecteurs, en tâche de fond, si ce n'est pas déjà fait depuis « delai » millisecondes. */
+    public static synchronized void signaler(Context c, long delai) {
+        long t = System.currentTimeMillis();
+        if (t - derniere < delai) return;
+        derniere = t;
+        final Context app = c.getApplicationContext();
+        new Thread(() -> { if (!publierTous(app)) echec(); }, "presence").start();
+    }
+
+    /** Échec (réseau coupé…) : nouvel essai une minute plus tard si l'appli sert encore. */
+    private static synchronized void echec() { derniere = System.currentTimeMillis() - Moteur.FICHE + 60_000L; }
+
+    /** Tous les lecteurs en même temps : un cloud lent ou injoignable ne retarde pas les autres. Vrai si tout est parti. */
+    static boolean publierTous(Context c) {
+        List<Lecteur> lecteurs = Reglages.lecteurs(c);
+        List<Thread> fils = new ArrayList<>();
+        for (Lecteur l : lecteurs) { Thread f = new Thread(() -> publier(c, l), "presence-" + l.id); f.start(); fils.add(f); }
+        boolean ok = true;
+        try { for (Thread f : fils) f.join(); } catch (InterruptedException e) { return false; }
+        for (Lecteur l : lecteurs) ok &= derniereErreur(l) == null;
+        return ok;
+    }
 
     /** Signale ce téléphone dans chaque bucket partagé du lecteur. */
     public static void publier(Context c, Lecteur l) {

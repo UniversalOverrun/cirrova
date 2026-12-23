@@ -17,7 +17,7 @@ public sealed class EtatForm : Form
     private readonly ListView _lecteurs = Liste(("Lecteur", 190), ("État", 110), ("Envois", 150), ("Vitesse", 90), ("Cache utilisé", 170), ("Disque du cache", 120), ("Index", 90));
     private readonly ListView _transferts = Liste(("Fichier", 380), ("Lecteur", 70), ("Avancement", 90), ("Vitesse", 90), ("Taille", 90), ("Reste", 80));
     private readonly ListView _verrous = Liste(("Fichier", 380), ("Ouvert sur", 140), ("Par", 110), ("Depuis", 80), ("Lecteur", 70));
-    private readonly ListView _pc = Liste(("PC", 160), ("Lecteur", 150), ("Version", 70), ("Clé utilisée", 100), ("Dernière activité", 140));
+    private readonly ListView _pc = Liste(("PC", 160), ("Lecteur", 150), ("Version", 70), ("Clé utilisée", 90), ("État", 210), ("Dernière activité", 130));
     private readonly Label _resume = new() { AutoSize = true, Font = new Font("Segoe UI Semibold", 11f), Margin = new Padding(3, 6, 3, 6) };
     private readonly Label _etatPc = new() { AutoSize = true, ForeColor = SystemColors.GrayText, Margin = new Padding(3, 8, 3, 3) };
     private int _tour;
@@ -78,7 +78,7 @@ public sealed class EtatForm : Form
         return l;
     }
 
-    private static void Remplir(ListView l, List<string[]> lignes)
+    private static void Remplir(ListView l, List<string[]> lignes, Func<int, bool>? gris = null)
     {
         if (l.IsDisposed || l.Disposing) return;   // fenêtre fermée pendant la mise à jour
         l.BeginUpdate();
@@ -96,6 +96,7 @@ public sealed class EtatForm : Form
                 }
             }
         }
+        for (var i = 0; gris != null && i < lignes.Count; i++) l.Items[i].ForeColor = gris(i) ? SystemColors.GrayText : l.ForeColor;
         l.EndUpdate();
     }
 
@@ -202,7 +203,7 @@ public sealed class EtatForm : Form
         if (IsDisposed || _chargementPc) return;
         _chargementPc = true;
         if (_pc.Items.Count == 0) _etatPc.Text = "Lecture…";
-        var lignes = new List<string[]>();
+        var appareils = new List<(int Rang, string[] Ligne)>();
         var messages = new List<string>();
         try
         {
@@ -212,16 +213,20 @@ public sealed class EtatForm : Form
                 {
                     var (pcs, erreur) = await Presence.LireAsync(c);
                     foreach (var p in pcs)
-                        lignes.Add(new[] { p.PC + (string.Equals(p.PC, Environment.MachineName, StringComparison.OrdinalIgnoreCase) ? " (ce PC)" : ""),
-                            $"{c.NomAffiche} ({c.Lecteur})", p.Version, p.Cle, p.Vu.ToLocalTime().ToString("dd/MM/yyyy HH:mm") });
+                    {
+                        var ici = string.Equals(p.PC, Environment.MachineName, StringComparison.OrdinalIgnoreCase);
+                        var (rang, etat) = ici ? (0, "En ligne") : EtatAppareil.De(p.Version.EndsWith("Android", StringComparison.Ordinal), p.Vu.ToLocalTime(), DateTime.Now);
+                        appareils.Add((rang, new[] { p.PC + (ici ? " (ce PC)" : ""), $"{c.NomAffiche} ({c.Lecteur})", p.Version, p.Cle, etat, p.Vu.ToLocalTime().ToString("dd/MM/yyyy HH:mm") }));
+                    }
                     if (Presence.DerniereErreur(c) is { } envoi) messages.Add($"{c.Lecteur} ce PC n'a pas pu se signaler ({envoi}).");
                     else if (erreur != null) messages.Add($"{c.Lecteur} liste illisible ({erreur}).");
                 }
                 catch (Exception e) { messages.Add($"{c.Lecteur} {e.Message}"); }
             }
+            appareils = appareils.OrderBy(a => a.Rang).ToList();   // les appareils éteints en bas, sinon l'ordre des lecteurs
             // Par lecteur : deux clouds différents ont forcément deux clés différentes.
-            var plusieursCles = lignes.Where(l => l[3] != "?").GroupBy(l => l[1]).Where(g => g.Select(l => l[3]).Distinct().Count() > 1).Select(g => g.Key).ToList();
-            var noms = lignes.Select(l => l[0]).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+            var plusieursCles = appareils.Select(a => a.Ligne).Where(l => l[3] != "?").GroupBy(l => l[1]).Where(g => g.Select(l => l[3]).Distinct().Count() > 1).Select(g => g.Key).ToList();
+            var noms = appareils.Select(a => a.Ligne[0]).Distinct(StringComparer.OrdinalIgnoreCase).Count();
             if (messages.Count == 0)
                 messages.Add(noms == 0 ? "Aucun PC trouvé (la liste se remplit toutes les 5 minutes)."
                     : noms == 1 ? "Un seul PC trouvé. Les autres doivent avoir Cirrova 0.4.3 ou plus."
@@ -231,6 +236,6 @@ public sealed class EtatForm : Form
         finally { _chargementPc = false; }
         if (IsDisposed || Disposing) return;
         _etatPc.Text = string.Join("  ", messages);
-        Remplir(_pc, lignes);
+        Remplir(_pc, appareils.Select(a => a.Ligne).ToList(), i => appareils[i].Rang == 2);
     }
 }
