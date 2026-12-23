@@ -157,13 +157,13 @@ public static class MenuExplorateur
         try
         {
             var exe = Environment.ProcessPath;
-            if (cfg.Connexions.Count == 0 || string.IsNullOrEmpty(exe))
+            if (!cfg.Connexions.Any(c => c.VersionsDisponibles) || string.IsNullOrEmpty(exe))
             {
                 Registry.CurrentUser.DeleteSubKeyTree(Cle, throwOnMissingSubKey: false);
                 return;
             }
             // Le menu n'apparaît que sur les fichiers des lecteurs de l'appli (S:\… ou \\CLOUD\Nom\…).
-            var conditions = cfg.Connexions
+            var conditions = cfg.Connexions.Where(c => c.VersionsDisponibles)
                 .SelectMany(c => new[] { c.Lecteur, c.NomVolume })
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .Select(p => $"System.ItemPathDisplay:~<\"{p.Replace("\"", "")}\"");

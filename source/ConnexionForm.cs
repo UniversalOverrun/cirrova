@@ -26,7 +26,26 @@ public sealed class ConnexionForm : Form
     private readonly CheckBox _monter = new() { Text = "Monter ce lecteur au lancement", AutoSize = true };
     private readonly Label _aide = new() { AutoSize = true, MaximumSize = new Size(270, 0), ForeColor = SystemColors.GrayText };
     private readonly Label _etat = new() { AutoSize = true, MaximumSize = new Size(440, 0) };
-    private readonly Label _lblRegion, _lblEndpoint;
+    private readonly Label _lblRegion, _lblEndpoint, _lblAcces, _lblSecrete, _lblBucket;
+    // Services autres que S3
+    private readonly TextBox _port = new() { Width = 80, PlaceholderText = "par défaut" };
+    private readonly ComboBox _securite = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260 };
+    private readonly ComboBox _typeDav = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260 };
+    private readonly TextBox _fichierCle = new() { Width = 170, PlaceholderText = "facultatif" };
+    private readonly TextBox _phrase = new() { Width = 260, UseSystemPasswordChar = true };
+    private readonly TextBox _racine = new() { Width = 260 };
+    private readonly Button _connecter = new() { Text = "Se connecter…", AutoSize = true, Margin = new Padding(0, 0, 4, 0) };
+    private readonly LinkLabel _guide = new() { Text = "Comment obtenir ces identifiants ?", AutoSize = true };
+    private readonly List<(Label Libelle, Control Champ, Func<Fournisseur, bool> Visible)> _lignes = new();
+    private Fournisseur[] _choix = Array.Empty<Fournisseur>();
+    private static readonly (string Valeur, string Nom)[] Securites =
+        { ("explicite", "FTPS (chiffré, recommandé)"), ("implicite", "FTPS implicite (ancien, port 990)"), ("aucune", "FTP simple (rien n'est chiffré)") };
+    private static readonly (string Valeur, string Nom)[] TypesDav = { ("nextcloud", "Nextcloud"), ("owncloud", "ownCloud"), ("other", "Autre serveur WebDAV") };
+    /// <summary>Réglages et secrets du dernier compte préparé : évite de tout refaire entre « Tester » et « Enregistrer ».</summary>
+    private string? _comptePret;
+    private bool _connecte;
+    private string _nomAuto = "";
+    private CancellationTokenSource? _connexionEnCours;
     private readonly Connexion _origine;
     private readonly IReadOnlyList<Connexion> _autres;
     private readonly bool _clesExistantes;
@@ -48,13 +67,29 @@ public sealed class ConnexionForm : Form
         Padding = new Padding(12);
         Font = new Font("Segoe UI", 9.5f);
 
-        foreach (var f in Enum.GetValues<Fournisseur>()) _fournisseur.Items.Add(Connexion.NomFournisseur(f));
-        _fournisseur.SelectedIndex = (int)origine.Fournisseur;
-        _region.Items.AddRange(Config.RegionsOvh);
+        _choix = new[]
+        {
+            Fournisseur.OVH, Fournisseur.Storj, Fournisseur.BackblazeB2, Fournisseur.AmazonS3, Fournisseur.GoogleCloud, Fournisseur.AutreS3, Fournisseur.Azure,
+            Fournisseur.GoogleDrive, Fournisseur.OneDrive, Fournisseur.Dropbox, Fournisseur.Box,
+            Fournisseur.WebDav, Fournisseur.Sftp, Fournisseur.Ftp, Fournisseur.Smb
+        };
+        _fournisseur.MaxDropDownItems = _choix.Length;
+        foreach (var f in _choix) _fournisseur.Items.Add(Connexion.NomFournisseur(f));
+        _fournisseur.SelectedIndex = Array.IndexOf(_choix, origine.Fournisseur);
+        _region.Items.AddRange(Config.Regions(origine.Fournisseur));
+        foreach (var x in Securites) _securite.Items.Add(x.Nom);
+        _securite.SelectedIndex = Math.Max(0, Array.FindIndex(Securites, x => x.Valeur == origine.SecuriteFtp));
+        foreach (var x in TypesDav) _typeDav.Items.Add(x.Nom);
+        _typeDav.SelectedIndex = Math.Max(0, Array.FindIndex(TypesDav, x => x.Valeur == origine.TypeWebDav));
+        _port.Text = origine.Port > 0 ? origine.Port.ToString() : "";
+        _fichierCle.Text = origine.FichierCle;
+        _racine.Text = origine.Racine;
+        _connecte = !nouveau && origine.ParNavigateur && File.Exists(origine.FichierCompte);
+        if (nouveau) _nomAuto = origine.NomAffiche;
         _region.Text = origine.Region;
-        _endpoint.Text = origine.EndpointPerso;
+        _endpoint.Text = origine.EstS3 ? origine.EndpointPerso : origine.Hote;
         _bucket.Items.Add(Connexion.TousLesBuckets);
-        _bucket.Text = origine.Bucket;
+        _bucket.Text = origine.AvecBuckets ? origine.Bucket : "";
         var prises = autres.Select(a => a.Lettre.ToUpperInvariant()).ToHashSet();
         for (var c = 'D'; c <= 'Z'; c++)
         {
@@ -71,8 +106,7 @@ public sealed class ConnexionForm : Form
 
         var existantes = nouveau ? null : Identifiants.Lire(origine.Cible);
         _clesExistantes = existantes != null;
-        if (existantes is { } e) _cleAcces.Text = e.CleAcces;
-        _cleSecrete.PlaceholderText = _clesExistantes ? "inchangée (laisser vide)" : "";
+        if (existantes is { } e) _cleAcces.Text = origine.EstS3 ? e.CleAcces : origine.Utilisateur;
 
         var t = new TableLayoutPanel { ColumnCount = 2, AutoSize = true };
         Label Ligne(string libelle, Control c)
@@ -82,18 +116,40 @@ public sealed class ConnexionForm : Form
             t.Controls.Add(c);
             return lbl;
         }
+        Label LigneSi(string libelle, Control c, Func<Fournisseur, bool> visible)
+        {
+            var lbl = Ligne(libelle, c);
+            _lignes.Add((lbl, c, visible));
+            return lbl;
+        }
         Ligne("Fournisseur :", _fournisseur);
-        _lblRegion = Ligne("Région OVH :", _region);
-        _lblEndpoint = Ligne("Adresse S3 (endpoint) :", _endpoint);
+        _lblRegion = LigneSi("Région :", _region, f => Config.Regions(f).Length > 0);
+        _lblEndpoint = LigneSi("Adresse S3 (endpoint) :", _endpoint, f => f is Fournisseur.AutreS3 or Fournisseur.WebDav || Serveur(f));
+        LigneSi("Port :", _port, Serveur);
+        LigneSi("Type de serveur :", _typeDav, f => f == Fournisseur.WebDav);
+        LigneSi("Sécurité :", _securite, f => f == Fournisseur.Ftp);
         var ligneBucket = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
         ligneBucket.Controls.Add(_bucket);
         ligneBucket.Controls.Add(_lister);
         ligneBucket.Controls.Add(_plusieurs);
-        Ligne("Bucket :", ligneBucket);
+        _lblBucket = LigneSi("Bucket :", ligneBucket, AvecBuckets);
         Ligne("Lettre de lecteur :", _lettre);
         Ligne("Nom affiché :", _nom);
-        Ligne("Identifiant de clé d'accès :", _cleAcces);
-        Ligne("Clé d'accès secrète :", _cleSecrete);
+        _lblAcces = LigneSi("Identifiant de clé d'accès :", _cleAcces, AvecCles);
+        _lblSecrete = LigneSi("Clé d'accès secrète :", _cleSecrete, AvecCles);
+        var ligneCle = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
+        var choisirCle = new Button { Text = "Parcourir…", AutoSize = true, Margin = new Padding(4, 0, 0, 0) };
+        choisirCle.Click += (_, _) =>
+        {
+            using var d = new OpenFileDialog { Title = "Clé privée SSH", InitialDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".ssh") };
+            if (d.ShowDialog(this) == DialogResult.OK) _fichierCle.Text = d.FileName;
+        };
+        ligneCle.Controls.AddRange(new Control[] { _fichierCle, choisirCle });
+        LigneSi("Ou fichier de clé privée :", ligneCle, f => f == Fournisseur.Sftp);
+        LigneSi("Phrase secrète de la clé :", _phrase, f => f == Fournisseur.Sftp);
+        LigneSi("", _guide, f => f == Fournisseur.GoogleDrive);
+        LigneSi("Compte :", _connecter, ParNavigateur);
+        LigneSi("Dossier de départ :", _racine, f => !AvecBuckets(f));
         Ligne("", _aide);
         Ligne("Taille max. du cache (Go) :", _cacheGo);
         var ligneCache = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
@@ -111,6 +167,13 @@ public sealed class ConnexionForm : Form
 
         _fournisseur.SelectedIndexChanged += (_, _) => MajFournisseur();
         MajFournisseur();
+        _connecter.Click += async (_, _) => await ConnecterAsync();
+        _guide.LinkClicked += (_, _) => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(GuideGoogle) { UseShellExecute = true });
+        FormClosed += (_, _) =>
+        {
+            _connexionEnCours?.Cancel();
+            try { File.Delete(Provisoire); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        };
         _parcourir.Click += (_, _) =>
         {
             using var d = new FolderBrowserDialog { Description = "Disque ou dossier où garder le cache de ce lecteur", UseDescriptionForTitle = true };
@@ -131,7 +194,7 @@ public sealed class ConnexionForm : Form
         tester.Click += async (_, _) => await TesterAsync(tester);
         _lister.Click += async (_, _) => await ListerBucketsAsync();
         _plusieurs.Click += async (_, _) => await ChoisirPlusieursAsync();
-        ok.Click += (_, _) => Enregistrer();
+        ok.Click += async (_, _) => await EnregistrerAsync(ok);
         AcceptButton = ok;
         CancelButton = annuler;
 
@@ -201,28 +264,161 @@ public sealed class ConnexionForm : Form
         return null;
     }
 
-    private Fournisseur FournisseurChoisi => (Fournisseur)_fournisseur.SelectedIndex;
+    private const string GuideGoogle = "https://github.com/UniversalOverrun/cirrova/blob/main/GOOGLE-DRIVE.md";
+
+    private Fournisseur FournisseurChoisi => _choix[_fournisseur.SelectedIndex];
+    private static bool Serveur(Fournisseur f) => f is Fournisseur.Sftp or Fournisseur.Ftp or Fournisseur.Smb;
+    private static bool AvecBuckets(Fournisseur f) => new Connexion { Fournisseur = f }.AvecBuckets;
+    private static bool ParNavigateur(Fournisseur f) => new Connexion { Fournisseur = f }.ParNavigateur;
+    private static bool AvecCles(Fournisseur f) => !ParNavigateur(f) || f == Fournisseur.GoogleDrive;
 
     private void MajFournisseur()
     {
         var f = FournisseurChoisi;
-        _lblRegion.Visible = _region.Visible = f == Fournisseur.OVH;
-        _lblEndpoint.Visible = _endpoint.Visible = f == Fournisseur.AutreS3;
+        foreach (var (libelle, champ, visible) in _lignes) libelle.Visible = champ.Visible = visible(f);
+        var regions = Config.Regions(f);
+        if (regions.Length > 0 && !regions.SequenceEqual(_region.Items.Cast<string>()))
+        {
+            _region.Items.Clear();
+            _region.Items.AddRange(regions);
+            _region.Text = f == _origine.Fournisseur ? _origine.Region : regions[0];
+        }
+        _lblRegion.Text = f == Fournisseur.OVH ? "Région OVH :" : "Région :";
+        _lblBucket.Text = f == Fournisseur.Azure ? "Conteneur :" : "Bucket :";
+        _lister.Text = f == Fournisseur.Azure ? "Lister mes conteneurs" : "Lister mes buckets";
+        (_lblEndpoint.Text, _endpoint.PlaceholderText) = f switch
+        {
+            Fournisseur.WebDav => ("Adresse WebDAV :", "https://…/remote.php/dav/files/utilisateur"),
+            Fournisseur.Smb => ("Serveur :", "192.168.1.10 ou nom du PC"),
+            Fournisseur.Sftp or Fournisseur.Ftp => ("Serveur :", "serveur.exemple.com"),
+            _ => ("Adresse S3 (endpoint) :", "https://s3.exemple.com")
+        };
+        (_lblAcces.Text, _lblSecrete.Text) = f switch
+        {
+            Fournisseur.Azure => ("Compte de stockage :", "Clé du compte :"),
+            Fournisseur.GoogleDrive => ("Client ID :", "Client secret :"),
+            Fournisseur.BackblazeB2 => ("keyID :", "applicationKey :"),
+            Fournisseur.GoogleCloud => ("Clé d'accès HMAC :", "Code secret HMAC :"),
+            _ when new Connexion { Fournisseur = f }.EstS3 => ("Identifiant de clé d'accès :", "Clé d'accès secrète :"),
+            _ => ("Utilisateur :", "Mot de passe :")
+        };
+        _cleSecrete.PlaceholderText = _clesExistantes && f == _origine.Fournisseur ? "inchangé (laisser vide)" : "";
+        _phrase.PlaceholderText = _cleSecrete.PlaceholderText != "" ? _cleSecrete.PlaceholderText : "si la clé en a une";
+        _racine.PlaceholderText = f == Fournisseur.Smb ? "partage, ou partage/dossier" : "facultatif, ex. Travail/Projets";
+        MajConnecte(_connecte && f == _origine.Fournisseur);
         _aide.Text = f switch
         {
             Fournisseur.OVH => "Clés S3 : espace client OVHcloud > Public Cloud > Object Storage > Utilisateurs S3.",
             Fournisseur.Storj => "Clés S3 : console Storj > Access Keys > « S3 Credentials ». Adresse utilisée : gateway.storjshare.io.",
-            _ => "Tout service compatible Amazon S3 (Wasabi, Scaleway, MinIO, AWS…)."
+            Fournisseur.BackblazeB2 => "Clé : console Backblaze > Application Keys > « Add a New Application Key » (pas la clé principale). La région est dans l'« Endpoint » affiché sur la page du bucket.",
+            Fournisseur.AmazonS3 => "Clé : console AWS > IAM > Utilisateurs > Informations d'identification de sécurité. La région est celle du bucket.",
+            Fournisseur.GoogleCloud => "Clé HMAC : console Google Cloud > Cloud Storage > Paramètres > Interopérabilité. " + Connexion.SansVersions,
+            Fournisseur.AutreS3 => "Tout service compatible Amazon S3 (Wasabi, Scaleway, Cloudflare R2, MinIO…).",
+            Fournisseur.Azure => "Clé : portail Azure > ton compte de stockage > Clés d'accès. " + Connexion.SansVersions,
+            Fournisseur.GoogleDrive => "Google demande à chacun de créer ses propres identifiants (gratuit, une seule fois). " + Connexion.SansVersions,
+            Fournisseur.Dropbox or Fournisseur.OneDrive or Fournisseur.Box => "La connexion se fait sur le site du service, dans ton navigateur. Il demande d'autoriser « rclone », le moteur de Cirrova. " + Connexion.SansVersions,
+            Fournisseur.WebDav => "Nextcloud : l'adresse est dans Fichiers > Paramètres des fichiers, et un « mot de passe d'application » se crée dans Paramètres > Sécurité. " + Connexion.SansVersions,
+            Fournisseur.Ftp => "FTP simple envoie le mot de passe et les fichiers en clair : à réserver à ton réseau local. " + Connexion.SansVersions,
+            Fournisseur.Smb => "Le serveur doit être sur ton réseau local ou ton VPN. Compte d'un domaine : DOMAINE\\utilisateur. " + Connexion.SansVersions,
+            _ => Connexion.SansVersions
         };
+        // Nom proposé, tant qu'il n'a pas été choisi à la main.
+        if (_nomAuto != "" && _nom.Text == _nomAuto && f != _origine.Fournisseur)
+        {
+            var nom = "Cloud " + Connexion.NomFournisseur(f).Split(" (")[0].Replace("/", "").Replace("  ", " ");
+            _nom.Text = _nomAuto = nom;
+        }
     }
+
+    private void MajConnecte(bool oui)
+    {
+        _connecte = oui;
+        _connecter.Text = _connexionEnCours != null ? "Annuler la connexion" : oui ? "Connecté. Changer de compte…" : "Se connecter…";
+    }
+
+    /// <summary>Compte de travail de cette fenêtre : l'ancien reste intact jusqu'à « Enregistrer ».</summary>
+    private string Provisoire => Path.Combine(Config.Sous("comptes"), _origine.Id + ".provisoire");
+
+    /// <summary>Rend les clés ou le compte utilisables par rclone, pour tester, lister ou enregistrer.</summary>
+    private async Task PreparerAccesAsync(Connexion c)
+    {
+        if (c.EstS3) { SauverCles(c); return; }
+        // Compte inchangé : son fichier sert directement, car une copie pourrait garder seule un jeton renouvelé (Box).
+        if (c.ParNavigateur)
+        {
+            c.CompteProvisoire = File.Exists(Provisoire) ? Provisoire : null;
+            return;
+        }
+        c.CompteProvisoire = Provisoire;
+        var secrets = new SecretsCompte(_cleSecrete.Text, _phrase.Text);
+        var etat = System.Text.Json.JsonSerializer.Serialize(new { c.Fournisseur, Reglages = Comptes.Parametres(c, secrets) });
+        if (_comptePret == etat && File.Exists(Provisoire)) return;
+        _comptePret = null;
+        var nouveau = c.Fournisseur != _origine.Fournisseur || !File.Exists(_origine.FichierCompte);
+        if (!nouveau)
+        {
+            File.Copy(_origine.FichierCompte, Provisoire, overwrite: true);
+            // Autre serveur : l'identité de l'ancien ne vaut plus.
+            if (secrets == new SecretsCompte() && (c.Hote != _origine.Hote || c.Port != _origine.Port || c.Utilisateur != _origine.Utilisateur))
+                throw new InvalidOperationException("le serveur ou l'utilisateur a changé : saisis de nouveau le mot de passe.");
+        }
+        await Comptes.CreerAsync(c, secrets, nouveau);
+        _comptePret = etat;
+    }
+
+    private async Task ConnecterAsync()
+    {
+        if (_connexionEnCours != null) { _connexionEnCours.Cancel(); return; }
+        var c = Lire();
+        if (Prerequis.CheminRclone() == null) { Afficher("rclone n'est pas installé : utilise « Installer les prérequis » dans le menu de l'icône.", false); return; }
+        var secret = _cleSecrete.Text;
+        if (c.Fournisseur == Fournisseur.GoogleDrive && (c.Utilisateur == "" || secret == ""))
+        {
+            Afficher("Colle d'abord le Client ID et le Client secret (« Comment obtenir ces identifiants ? »).", false);
+            return;
+        }
+        c.CompteProvisoire = Provisoire;
+        _connexionEnCours = new CancellationTokenSource(TimeSpan.FromMinutes(5));
+        MajConnecte(false);
+        _fournisseur.Enabled = false;
+        Afficher("Ton navigateur s'ouvre : connecte-toi, accepte, puis reviens ici.", true);
+        var reussi = false;
+        try
+        {
+            await Comptes.CreerAsync(c, new SecretsCompte(secret), nouveau: true, _connexionEnCours.Token);
+            reussi = true;
+            Afficher($"Compte {Connexion.NomFournisseur(c.Fournisseur)} connecté. Clique « Enregistrer ».", true);
+        }
+        catch (OperationCanceledException) { Afficher("Connexion annulée.", false); }
+        catch (Exception ex) { Afficher("Échec : " + Traduire(ex.Message), false); }
+        finally
+        {
+            _connexionEnCours.Dispose();
+            _connexionEnCours = null;
+            if (!reussi) try { File.Delete(Provisoire); } catch (IOException) { }
+            if (!IsDisposed) { _fournisseur.Enabled = true; MajConnecte(reussi); }
+        }
+    }
+
+    private static bool AvecHote(Fournisseur f) => f == Fournisseur.WebDav || Serveur(f);
 
     private Connexion Lire()
     {
         var c = _origine.Copie();
         c.Fournisseur = FournisseurChoisi;
         c.Region = _region.Text.Trim().ToLowerInvariant();
-        c.EndpointPerso = _endpoint.Text.Trim();
-        c.Bucket = _bucket.Text.Trim();
+        c.Bucket = c.AvecBuckets ? _bucket.Text.Trim() : Connexion.BucketUnique;
+        if (c.EstS3) c.EndpointPerso = _endpoint.Text.Trim();
+        else
+        {
+            c.Hote = AvecHote(c.Fournisseur) ? _endpoint.Text.Trim() : "";
+            c.Port = Serveur(c.Fournisseur) && int.TryParse(_port.Text.Trim(), out var port) ? port : 0;
+            c.Utilisateur = AvecCles(c.Fournisseur) ? _cleAcces.Text.Trim() : "";
+            c.Racine = c.AvecBuckets ? "" : _racine.Text.Trim().Replace('\\', '/').Trim('/');
+            c.SecuriteFtp = Securites[_securite.SelectedIndex].Valeur;
+            c.TypeWebDav = TypesDav[_typeDav.SelectedIndex].Valeur;
+            c.FichierCle = c.Fournisseur == Fournisseur.Sftp ? _fichierCle.Text.Trim() : "";
+        }
         c.Lettre = _lettre.SelectedItem?.ToString() ?? "S";
         c.NomAffiche = _nom.Text.Trim();
         c.CacheMaxGo = (int)_cacheGo.Value;
@@ -235,23 +431,38 @@ public sealed class ConnexionForm : Form
 
     private string? Valider(Connexion c)
     {
-        if (c.Fournisseur == Fournisseur.OVH && string.IsNullOrWhiteSpace(c.Region)) return "Indique la région OVH (ex. gra).";
-        if (c.Fournisseur == Fournisseur.AutreS3 && !Uri.TryCreate(c.EndpointPerso, UriKind.Absolute, out _))
-            return "Indique l'adresse S3 complète, ex. https://s3.exemple.com";
-        if (c.Tous) { }
-        else if (c.ListeBuckets.Count == 0) return "Indique le nom du bucket, ou clique « Lister mes buckets ».";
-        else foreach (var b in c.ListeBuckets) if (ErreurBucket(b) is { } eb) return c.Multi ? $"« {b} » : {eb}" : eb;
+        if (ErreurService(c) is { } es) return es;
+        if (c.Tous || !c.AvecBuckets) { }
+        else if (c.ListeBuckets.Count == 0) return c.Fournisseur == Fournisseur.Azure ? "Indique le nom du conteneur, ou clique « Lister mes conteneurs »." : "Indique le nom du bucket, ou clique « Lister mes buckets ».";
+        else foreach (var b in c.ListeBuckets) if (ErreurBucket(b, c.Fournisseur) is { } eb) return c.Multi ? $"« {b} » : {eb}" : eb;
         if (string.IsNullOrWhiteSpace(c.NomAffiche) || c.NomAffiche.IndexOfAny(new[] { '\\', '/', ':', '*', '?', '"', '<', '>', '|' }) >= 0)
             return "Le nom affiché ne doit pas contenir \\ / : * ? \" < > |";
         if (_autres.Any(a => a.NomAffiche.Equals(c.NomAffiche, StringComparison.OrdinalIgnoreCase)))
             return "Un autre lecteur porte déjà ce nom.";
         if (_autres.Any(a => a.Lettre.Equals(c.Lettre, StringComparison.OrdinalIgnoreCase)))
             return "Un autre lecteur utilise déjà cette lettre.";
+        return null;
+    }
+
+    /// <summary>Ce qui manque pour joindre le service, avant même de choisir un bucket.</summary>
+    private string? ErreurService(Connexion c)
+    {
+        if (Config.Regions(c.Fournisseur).Length > 0 && string.IsNullOrWhiteSpace(c.Region)) return $"Indique la région (ex. {Config.Regions(c.Fournisseur)[0]}).";
+        if (c.Fournisseur == Fournisseur.AutreS3 && !Uri.TryCreate(c.EndpointPerso, UriKind.Absolute, out _))
+            return "Indique l'adresse S3 complète, ex. https://s3.exemple.com";
+        if (c.Fournisseur == Fournisseur.WebDav && !(Uri.TryCreate(c.Hote, UriKind.Absolute, out var u) && u.Scheme is "https" or "http"))
+            return "Indique l'adresse WebDAV complète, ex. https://nuage.exemple.com/remote.php/dav/files/utilisateur";
+        if (Serveur(c.Fournisseur) && (c.Hote == "" || c.Hote.IndexOfAny(new[] { '/', '\\', ' ' }) >= 0))
+            return "Indique seulement le nom ou l'adresse IP du serveur, sans ftp:// ni dossier.";
+        if (Serveur(c.Fournisseur) && _port.Text.Trim() != "" && c.Port is < 1 or > 65535) return "Le port est un nombre entre 1 et 65535 (vide = celui par défaut).";
+        if (c.Fournisseur == Fournisseur.Smb && c.Racine == "") return "Dossier de départ : indique le nom du partage (ex. public, ou public/Documents).";
+        if (c.FichierCle != "" && !File.Exists(c.FichierCle)) return "Le fichier de clé privée est introuvable.";
+        if (c.ParNavigateur) return _connecte ? null : "Clique d'abord « Se connecter… ».";
         return ErreurCles();
     }
 
     /// <summary>Vérifie le nom du bucket (règles S3) et repère une adresse collée par erreur.</summary>
-    private static string? ErreurBucket(string b)
+    private static string? ErreurBucket(string b, Fournisseur f)
     {
         if (b == Connexion.TousLesBuckets) return null;
         if (string.IsNullOrWhiteSpace(b)) return "Indique le nom du bucket, ou clique « Lister mes buckets ».";
@@ -260,14 +471,16 @@ public sealed class ConnexionForm : Form
             return "Le champ Bucket attend le nom du bucket (ex. mes-fichiers), pas une adresse internet. L'adresse du service est déjà réglée par le fournisseur. Clique « Lister mes buckets » pour choisir.";
         if (b.Contains('/') || b.Contains('\\'))
             return "Le nom du bucket ne doit pas contenir de / ni de \\.";
-        if (b.Length < 3 || b.Length > 63 || b.Any(ch => !(char.IsAsciiLetterLower(ch) || char.IsAsciiDigit(ch) || ch == '-' || ch == '.')))
+        if (b.Length < 3 || b.Length > 63 || b.Any(ch => !(char.IsAsciiLetterLower(ch) || char.IsAsciiDigit(ch) || ch == '-' || ch == '.'
+            || (f == Fournisseur.GoogleCloud && ch == '_') || (f == Fournisseur.BackblazeB2 && char.IsAsciiLetterUpper(ch)))))
             return "Nom de bucket invalide : 3 à 63 caractères, minuscules, chiffres, tirets ou points.";
         return null;
     }
 
     /// <summary>Traduit les erreurs S3 courantes en français.</summary>
-    private static string Traduire(string erreur)
+    private string Traduire(string erreur)
     {
+        if (!new Connexion { Fournisseur = FournisseurChoisi }.EstS3) return Comptes.Traduire(erreur) ?? Resume(erreur);
         if (erreur.Contains("InvalidBucketName")) return "nom de bucket invalide.";
         if (erreur.Contains("NoSuchBucket") || erreur.Contains("directory not found")) return "ce bucket n'existe pas sur ce compte. Clique « Lister mes buckets ».";
         if (erreur.Contains("InvalidAccessKeyId")) return "identifiant de clé d'accès inconnu.";
@@ -279,8 +492,11 @@ public sealed class ConnexionForm : Form
 
     private string? ErreurCles()
     {
-        if (string.IsNullOrWhiteSpace(_cleAcces.Text)) return "Indique l'identifiant de clé d'accès.";
-        if (!_clesExistantes && string.IsNullOrEmpty(_cleSecrete.Text)) return "Indique la clé d'accès secrète.";
+        string Champ(Label l) => l.Text.TrimEnd(' ', ':');
+        if (string.IsNullOrWhiteSpace(_cleAcces.Text)) return $"Remplis le champ « {Champ(_lblAcces)} ».";
+        var deja = _clesExistantes && FournisseurChoisi == _origine.Fournisseur;
+        if (!deja && _cleSecrete.Text == "" && !(FournisseurChoisi == Fournisseur.Sftp && _fichierCle.Text.Trim() != ""))
+            return $"Remplis le champ « {Champ(_lblSecrete)} ».";
         return null;
     }
 
@@ -320,15 +536,13 @@ public sealed class ConnexionForm : Form
     private async Task<bool> ListerBucketsAsync(bool ouvrirListe)
     {
         var c = Lire();
-        if (c.Fournisseur == Fournisseur.OVH && string.IsNullOrWhiteSpace(c.Region)) { Afficher("Indique d'abord la région OVH.", false); return false; }
-        if (c.Fournisseur == Fournisseur.AutreS3 && !Uri.TryCreate(c.EndpointPerso, UriKind.Absolute, out _)) { Afficher("Indique d'abord l'adresse S3.", false); return false; }
-        if (ErreurCles() is { } ec) { Afficher(ec, false); return false; }
+        if (ErreurService(c) is { } es) { Afficher(es, false); return false; }
         if (Prerequis.CheminRclone() == null) { Afficher("rclone n'est pas installé : utilise « Installer les prérequis » dans le menu de l'icône.", false); return false; }
         _lister.Enabled = false;
         Afficher("Recherche des buckets…", true);
         try
         {
-            SauverCles(c);
+            await PreparerAccesAsync(c);
             var (code, sortie, erreur) = await Rclone.ExecuterAvecSortieAsync(c, "lsf", "cnx:", "--dirs-only", "--low-level-retries", "1", "--retries", "1");
             if (code != 0) { Afficher("Échec : " + Traduire(erreur), false); return false; }
             var buckets = sortie.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
@@ -346,7 +560,7 @@ public sealed class ConnexionForm : Form
             if (ouvrirListe) _bucket.DroppedDown = true;
             return true;
         }
-        catch (Exception ex) { Afficher("Échec : " + ex.Message, false); return false; }
+        catch (Exception ex) { Afficher("Échec : " + (c.EstS3 ? ex.Message : Traduire(ex.Message)), false); return false; }
         finally { _lister.Enabled = true; }
     }
 
@@ -367,18 +581,19 @@ public sealed class ConnexionForm : Form
         Afficher("Test en cours…", true);
         try
         {
-            SauverCles(c);
+            await PreparerAccesAsync(c);
             var cibles = c.Multi ? c.ListeBuckets.Select(b => $"cnx:{b}").ToList() : new List<string> { c.Chemin };
             foreach (var cible in cibles)
             {
-                var (code, erreur) = await Rclone.ExecuterAsync(c, "lsf", cible, "--max-depth", "1", "--low-level-retries", "1", "--retries", "1");
-                if (code != 0) { Afficher($"Échec ({cible[4..]}) : " + Traduire(erreur), false); return; }
+                var (code, erreur) = c.EstS3 ? await Rclone.ExecuterAsync(c, "lsf", cible, "--max-depth", "1", "--low-level-retries", "1", "--retries", "1")
+                    : await Comptes.TesterAsync(c, cible);
+                if (code != 0) { Afficher((c.AvecBuckets ? $"Échec ({cible[4..]}) : " : "Échec : ") + Traduire(erreur), false); return; }
             }
-            Afficher(c.Tous ? "Connexion réussie à tous les buckets du compte."
+            Afficher(!c.AvecBuckets ? $"Connexion réussie à {Connexion.NomFournisseur(c.Fournisseur)}." : c.Tous ? "Connexion réussie à tous les buckets du compte."
                 : c.Multi ? $"Connexion réussie aux {cibles.Count} buckets."
                 : $"Connexion réussie au bucket « {c.Bucket} ».", true);
         }
-        catch (Exception ex) { Afficher("Échec : " + ex.Message, false); }
+        catch (Exception ex) { Afficher("Échec : " + (c.EstS3 ? ex.Message : Traduire(ex.Message)), false); }
         finally { b.Enabled = true; }
     }
 
@@ -388,19 +603,35 @@ public sealed class ConnexionForm : Form
         return l.Length > 300 ? l[..300] + "…" : l;
     }
 
-    private void Enregistrer()
+    private async Task EnregistrerAsync(Button ok)
     {
         var c = Lire();
         var err = Valider(c) ?? ValiderCache(c);
         if (err != null) { Afficher(err, false); return; }
+        // Le lecteur monté tient son compte à jour : le remplacer sous ses pieds perdrait un jeton.
+        if (_monte && !(c.EstS3 && _origine.EstS3)) { Afficher("Démonte ce lecteur avant de modifier son compte.", false); return; }
+        ok.Enabled = false;
         try
         {
-            SauverCles(c);
+            if (!c.EstS3 && Prerequis.CheminRclone() == null) throw new InvalidOperationException("rclone n'est pas installé.");
+            await PreparerAccesAsync(c);
+            if (!c.EstS3)
+            {
+                // SFTP : c'est ce premier contact qui retient l'identité du serveur.
+                var (code, erreur) = await Comptes.TesterAsync(c, c.Multi ? $"cnx:{c.ListeBuckets[0]}" : c.Chemin);
+                if (code != 0) { Afficher("Échec : " + Traduire(erreur), false); return; }
+                var provisoire = c.CompteProvisoire;
+                c.CompteProvisoire = null;
+                if (provisoire != null) File.Move(provisoire, c.FichierCompte, overwrite: true);
+                if (_origine.EstS3) Identifiants.Supprimer(_origine.Cible);
+            }
+            else if (!_origine.EstS3) { Comptes.Supprimer(_origine); Identifiants.Supprimer(_origine.Cible); }
             DeplacerCache(c);
             Resultat = c;
             DialogResult = DialogResult.OK;
         }
-        catch (Exception ex) { Afficher("Impossible d'enregistrer : " + ex.Message, false); }
+        catch (Exception ex) { Afficher("Impossible d'enregistrer : " + (c.EstS3 ? ex.Message : Traduire(ex.Message)), false); }
+        finally { ok.Enabled = true; }
     }
 
     private bool CacheChange(Connexion c)

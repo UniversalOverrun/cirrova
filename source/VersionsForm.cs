@@ -96,6 +96,11 @@ public sealed class VersionsForm : Form
                 MessageBoxButtons.OK, MessageBoxIcon.Information);
             return null;
         }
+        if (!l.Cnx.VersionsDisponibles)
+        {
+            MessageBox.Show(Connexion.SansVersions, "Anciennes versions", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return null;
+        }
         if (Prerequis.CheminRclone() == null)
         {
             MessageBox.Show("rclone est introuvable : lance Cirrova une fois pour l'installer.", "Anciennes versions",

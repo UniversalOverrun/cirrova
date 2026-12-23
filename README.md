@@ -1,7 +1,7 @@
 # Cirrova
 
-Cirrova affiche un ou plusieurs clouds compatibles S3 (OVHcloud, Storj, Wasabi, Scaleway…) comme des lecteurs
-dans « Ce PC », sous Windows 10 et 11 (64 bits). Chaque lecteur a sa lettre, son nom, son bucket et ses propres clés.
+Cirrova affiche un ou plusieurs clouds et serveurs de fichiers comme des lecteurs dans « Ce PC », sous Windows 10 et 11
+(64 bits). Chaque lecteur a sa lettre, son nom et son propre compte. La liste est dans [Services](#services).
 
 ## Installer
 
@@ -12,11 +12,32 @@ dans « Ce PC », sous Windows 10 et 11 (64 bits). Chaque lecteur a sa lettre, s
    [WinFsp](https://winfsp.dev/) ou à retirer une version de Cirrova d'avant l'installateur.
 4. Choisis les raccourcis (menu Démarrer, Bureau) et le dossier d'installation. Program Files et les lecteurs réseau
    sont refusés : les mises à jour automatiques n'y marcheraient pas. Pour changer d'avis plus tard, relance l'installateur.
-5. Au premier lancement, ajoute ton lecteur : fournisseur, clés, bucket et lettre.
+5. Au premier lancement, ajoute ton lecteur : service, compte et lettre.
 
 Si Cirrova est déjà installé, tes lecteurs, tes clés et ton cache sont conservés.
 
 Pour désinstaller : Paramètres de Windows > Applications. Tes fichiers dans le cloud ne sont jamais touchés.
+
+## Services
+
+| Service | Ce qu'il faut | Corbeille et anciennes versions |
+|---|---|---|
+| OVHcloud, Storj, Backblaze B2, Amazon S3, autre S3 (Wasabi, Scaleway…) | clés S3, bucket | oui, avec le versioning activé sur le bucket |
+| Google Cloud Storage | clés HMAC, bucket | non |
+| Azure Blob Storage | nom et clé du compte de stockage | non |
+| Google Drive | ton propre accès Google : [comment le créer](GOOGLE-DRIVE.md) | non, utilise celles du site |
+| OneDrive, Dropbox, Box | connexion dans le navigateur, qui demande d'autoriser « rclone », le moteur de Cirrova | non, utilise celles du site |
+| SFTP | adresse, utilisateur, mot de passe ou fichier de clé | non |
+| FTP, FTPS | adresse, utilisateur, mot de passe | non |
+| WebDAV (Nextcloud, ownCloud, autre) | adresse, utilisateur, mot de passe | non |
+| SMB (NAS, partage Windows) | adresse, utilisateur, mot de passe | non |
+
+L'historique, la liste des PC et les verrous marchent avec tous ces services, dès que les PC ouvrent le même dossier de départ.
+Hors S3, les changements faits ailleurs peuvent mettre plus de temps à apparaître ; « Forcer la synchro » les montre tout de suite.
+Un FTP sans chiffrement envoie le mot de passe en clair : à garder pour un réseau de confiance.
+
+Pas prévus : OpenStack Swift (les mêmes espaces s'ouvrent en S3), NFS (le moteur n'a pas de client NFS), les sites
+SharePoint, et ce qui n'est pas un espace de fichiers (calendriers, contacts, bases de données, Git, LDAP…).
 
 ## Mises à jour
 
@@ -56,8 +77,10 @@ récente sur la [page des versions](https://github.com/UniversalOverrun/cirrova/
 
 - Appli : `%LOCALAPPDATA%\Programs\Cirrova`, sauf si tu as choisi un autre dossier
 - Réglages et journaux : `%APPDATA%\Cirrova`
-- Clés : Gestionnaire d'identification de Windows, une entrée par lecteur (`Cirrova:S3:…`)
-- Dans chaque bucket : un dossier interne `.cirrova` (historique, verrous, fiche de chaque PC), masqué dans le lecteur
+- Clés S3 : Gestionnaire d'identification de Windows, une entrée par lecteur (`Cirrova:S3:…`)
+- Autres comptes : un fichier chiffré par lecteur dans `%APPDATA%\Cirrova\comptes`, dont le mot de passe est dans le
+  Gestionnaire d'identification (`Cirrova:Compte:…`)
+- Dans chaque bucket ou dossier de départ : un dossier interne `.cirrova` (historique, verrous, fiche de chaque PC), masqué dans le lecteur
 
 ## Fabriquer
 

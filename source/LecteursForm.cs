@@ -30,7 +30,7 @@ public sealed class LecteursForm : Form
         _liste.Columns.Add("Lecteur", 70);
         _liste.Columns.Add("Nom affiché", 190);
         _liste.Columns.Add("Fournisseur", 100);
-        _liste.Columns.Add("Bucket", 160);
+        _liste.Columns.Add("Bucket ou dossier", 160);
         _liste.Columns.Add("État", 100);
         _windows.Checked = cfg.LancerAvecWindows;
         _windows.CheckedChanged += (_, _) => { _cfg.LancerAvecWindows = _windows.Checked; Sauver(); Demarrage.Appliquer(_windows.Checked); };
@@ -64,7 +64,7 @@ public sealed class LecteursForm : Form
         {
             var it = new ListViewItem(new[]
             {
-                c.Lecteur, c.NomAffiche, Connexion.NomFournisseur(c.Fournisseur), c.Bucket,
+                c.Lecteur, c.NomAffiche, Connexion.NomFournisseur(c.Fournisseur), c.Contenu,
                 _estMonte(c.Id) ? "connecté" : "déconnecté"
             }) { Tag = c };
             _liste.Items.Add(it);
@@ -112,6 +112,7 @@ public sealed class LecteursForm : Form
                 Text, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
         _cfg.Connexions.RemoveAll(x => x.Id == c.Id);
         Identifiants.Supprimer(c.Cible);
+        if (!c.EstS3) Comptes.Supprimer(c);
         Sauver();
     }
 

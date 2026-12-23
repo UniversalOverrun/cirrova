@@ -34,7 +34,7 @@ public sealed class CorbeilleForm : Form
         Font = new Font("Segoe UI", 9.5f);
         try { Icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath!); } catch { }
 
-        var lecteurs = cfg.Connexions.OrderBy(c => c.Lettre).ToList();
+        var lecteurs = cfg.Connexions.Where(c => c.VersionsDisponibles).OrderBy(c => c.Lettre).ToList();
         foreach (var c in lecteurs) _lecteur.Items.Add($"{c.Lecteur} {c.NomAffiche}");
         if (lecteurs.Count > 0) _lecteur.SelectedIndex = Math.Max(0, choisi == null ? 0 : lecteurs.FindIndex(c => c.Id == choisi.Id));
         _lecteur.SelectedIndexChanged += async (_, _) => await ChargerAsync();
@@ -89,7 +89,7 @@ public sealed class CorbeilleForm : Form
         MajBoutons();
     }
 
-    private Connexion? Lecteur => _lecteur.SelectedIndex < 0 ? null : _cfg.Connexions.OrderBy(c => c.Lettre).ElementAt(_lecteur.SelectedIndex);
+    private Connexion? Lecteur => _lecteur.SelectedIndex < 0 ? null : _cfg.Connexions.Where(c => c.VersionsDisponibles).OrderBy(c => c.Lettre).ElementAt(_lecteur.SelectedIndex);
 
     private List<FichierSupprime> Choisis =>
         _grille.SelectedRows.Cast<DataGridViewRow>().Where(r => r.Index < _affiches.Count).Select(r => _affiches[r.Index]).ToList();
