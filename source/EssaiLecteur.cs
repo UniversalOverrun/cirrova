@@ -90,6 +90,28 @@ internal static class EssaiLecteur
                 verifie("lettres : lecteur modifié, sa lettre reste choisie", Champ<ComboBox>(f, "_lettre").Text == "S", Champ<ComboBox>(f, "_lettre").Text);
                 f.Close();
             }
+            // Lettre prise au moment du montage : rien n'est lancé, l'autre lecteur reste en place.
+            var bloque = new Connexion { Lettre = "S", NomAffiche = "Bloqué" };
+            using (var m = new Montage())
+            {
+                string? occupant = null;
+                try { m.Monter(bloque); } catch (LettrePriseException e) { occupant = e.Occupant; }
+                verifie("lettres : montage interrompu si la lettre est prise", occupant != null && !m.Monte && Directory.Exists("S:\\"), occupant);
+                verifie("lettres : l'occupant est décrit", occupant?.Contains("disque") == true, occupant);
+            }
+            verifie("lettres : lettre libre, rien ne bloque", Lettres.Occupant("U") == null, Lettres.Occupant("U"));
+            verifie("lettres : lecteur réseau déconnecté, le montage reste possible", Lettres.Occupant("R") == null, Lettres.Occupant("R"));
+            using (var f = new LettrePriseForm(bloque, "un disque", new[] { "T" }))
+            {
+                f.Show();
+                verifie("lettres : une autre lettre libre est proposée", f.Lettre == "U", f.Lettre);
+                Bouton(f, "Utiliser cette lettre").PerformClick();
+                verifie("lettres : autre lettre acceptée", f.DialogResult == DialogResult.OK, f.DialogResult.ToString());
+                f.DialogResult = DialogResult.None;
+                Bouton(f, "Réessayer sur S:").PerformClick();
+                verifie("lettres : réessayer", f.DialogResult == DialogResult.Retry, f.DialogResult.ToString());
+                f.Close();
+            }
         }
         finally
         {
@@ -160,6 +182,7 @@ internal static class EssaiLecteur
         await Task.Run(() => Directory.Delete(dossier, true));
         V("dossier supprimé", !Directory.Exists(dossier));
         await m.DemonterAsync();
+        V("lettre libérée après le démontage", Lettres.Occupant(c.Lecteur[..1]) == null, Lettres.Occupant(c.Lecteur[..1]));
         V("dossier supprimé sur le serveur", !(await Rclone.ExecuterAvecSortieAsync(c, "lsf", c.Chemin)).Sortie.Contains("Été"));
         Comptes.Supprimer(c);
         Identifiants.Supprimer(c.Cible);

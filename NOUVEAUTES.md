@@ -3,6 +3,7 @@
 ## 0.5.1
 
 - Ajout d'un lecteur : la liste ne propose plus les lettres déjà utilisées sur ce PC, que ce soit par un disque, une clé USB ou un lecteur réseau, même déconnecté. La première lettre libre est choisie d'office.
+- Si la lettre d'un lecteur est prise au moment de le monter, par exemple par une clé USB, le montage est interrompu sans toucher à l'autre lecteur. Cirrova dit ce qui occupe la lettre et propose d'en choisir une autre ou de réessayer. Au démarrage de Windows, une simple bulle prévient et les autres lecteurs se montent normalement.
 
 ## 0.5.0
 

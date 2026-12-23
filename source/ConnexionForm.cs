@@ -401,12 +401,7 @@ public sealed class ConnexionForm : Form
     private static bool AvecHote(Fournisseur f) => f == Fournisseur.WebDav || Serveur(f);
 
     /// <summary>Lettres libres : ni prises dans Windows, ni réservées par un autre lecteur de Cirrova, même démonté.</summary>
-    private List<string> LettresLibres()
-    {
-        var prises = Lettres.Occupees();
-        prises.UnionWith(_autres.Select(a => a.Lecteur[..1]));
-        return Lettres.Libres(prises, _lettreGardee);
-    }
+    private List<string> LettresLibres() => Lettres.LibresSurCePc(_autres.Select(a => a.Lecteur[..1]), _lettreGardee);
 
     private void RemplirLettres(string voulue)
     {
