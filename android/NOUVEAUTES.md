@@ -7,7 +7,7 @@
 - Nouveau bouton « ⋮ » à droite de chaque ligne : ouvrir, partager, enregistrer sur le téléphone, renommer, anciennes versions… (l'ancien menu de l'appui long). Il est aussi dans « Plus… » quand un seul élément est sélectionné.
 - « Copier vers… » : copie un fichier ou un dossier où tu veux dans le même lecteur.
 - Copier un fichier pas encore envoyé dans le cloud est refusé avec une explication, au lieu de copier une ancienne version.
-- Les suppressions, déplacements et dossiers créés sur le téléphone apparaissent en quelques secondes dans l'historique des PC, même si tu fermes l'appli aussitôt.
+- Les suppressions, dossiers créés, renommages et copies faits sur le téléphone apparaissent en quelques secondes dans l'historique des PC, même si tu quittes l'appli aussitôt.
 
 ## 0.3.0
 
