@@ -24,6 +24,8 @@ public sealed class TrayContext : ApplicationContext
     private DateTime _majReporteeJusqua = DateTime.MinValue;
     private readonly EventWaitHandle _demandeQuitter = new(false, EventResetMode.AutoReset, Installation.EvenementQuitter);
     private readonly RegisteredWaitHandle _attenteQuitter;
+    private readonly EventWaitHandle _dejaLance = new(false, EventResetMode.AutoReset, Installation.EvenementDejaLance);
+    private readonly RegisteredWaitHandle _attenteDejaLance;
 
     public TrayContext()
     {
@@ -67,6 +69,9 @@ public sealed class TrayContext : ApplicationContext
         // L'installateur demande la fermeture de l'appli avant de remplacer ses fichiers.
         _attenteQuitter = ThreadPool.RegisterWaitForSingleObject(_demandeQuitter,
             (_, _) => _ui.Post(async _ => { if (!_quitter) await QuitterAsync(); }, null), null, Timeout.Infinite, executeOnlyOnce: false);
+        _attenteDejaLance = ThreadPool.RegisterWaitForSingleObject(_dejaLance,
+            (_, _) => _ui.Post(_ => { if (!_quitter) Bulle("Cirrova est déjà ouvert : son icône est près de l'horloge.", ToolTipIcon.Info); }, null),
+            null, Timeout.Infinite, executeOnlyOnce: false);
 
         if (_cfg.DerniereVersion != Presence.VersionAppli)
         {
@@ -341,6 +346,7 @@ public sealed class TrayContext : ApplicationContext
         foreach (var t in new[] { _minuteurEtat, _minuteurJournal, _minuteurSuivi, _minuteurMaj }) t.Stop();
         EtatExplorateur.Effacer();
         _attenteQuitter.Unregister(null);
+        _attenteDejaLance.Unregister(null);
         foreach (var m in _montages.Values) m.Dispose();
         _icone.Visible = false;
         _icone.Dispose();

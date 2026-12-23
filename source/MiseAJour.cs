@@ -12,7 +12,7 @@ namespace Cirrova;
 /// </summary>
 public static class MiseAJour
 {
-    public const string Depot = "UniversalOverrun/cirrova-windows";
+    public const string Depot = "UniversalOverrun/cirrova";
     public const string PageVersions = "https://github.com/" + Depot + "/releases";
 #if TEST_MAJ
     // Copie d'essai seulement (tests automatiques) : un faux GitHub sur ce PC.
@@ -82,7 +82,9 @@ public static class MiseAJour
         using var http = NouveauClient();
         using var delai = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         using var r = await http.GetAsync(UrlAnnonce, delai.Token);
-        if (r.StatusCode == System.Net.HttpStatusCode.NotFound) return null;   // aucune version publiée
+        // Ne pas confondre avec « à jour » : le dépôt a pu être renommé ou rendu privé.
+        if (r.StatusCode == System.Net.HttpStatusCode.NotFound)
+            throw new InvalidOperationException($"aucune version trouvée sur {PageVersions}.");
         r.EnsureSuccessStatusCode();
         var a = Verifier(await r.Content.ReadAsStringAsync(delai.Token), ClePublique());
         return Normaliser(Version.Parse(a.Version)) > Actuelle ? a : null;

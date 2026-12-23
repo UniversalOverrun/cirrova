@@ -6,6 +6,9 @@ public static class Installation
     /// <summary>L'installateur signale cet événement pour demander à l'appli de se fermer proprement.</summary>
     public const string EvenementQuitter = "Cirrova-demande-quitter";
 
+    /// <summary>Une deuxième copie de l'appli signale cet événement à la première, puis se ferme.</summary>
+    public const string EvenementDejaLance = "Cirrova-deja-lance";
+
     /// <summary>
     /// --preparer-admin : partie qui demande les droits administrateur, une seule fois.
     /// Installe WinFsp s'il manque (source officielle, empreinte vérifiée) et retire les copies d'avant

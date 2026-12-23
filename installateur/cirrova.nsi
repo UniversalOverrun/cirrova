@@ -262,7 +262,7 @@ Section "Cirrova"
   WriteRegStr HKCU "${CLE}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${CLE}" "UninstallString" '"$INSTDIR\Desinstaller.exe"'
   WriteRegStr HKCU "${CLE}" "QuietUninstallString" '"$INSTDIR\Desinstaller.exe" /S'
-  WriteRegStr HKCU "${CLE}" "URLInfoAbout" "https://github.com/UniversalOverrun/cirrova-windows"
+  WriteRegStr HKCU "${CLE}" "URLInfoAbout" "https://github.com/UniversalOverrun/cirrova"
   WriteRegDWORD HKCU "${CLE}" "NoModify" 1
   WriteRegDWORD HKCU "${CLE}" "NoRepair" 1
   ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2

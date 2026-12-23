@@ -53,8 +53,10 @@ internal static class Program
         using var mutex = new Mutex(true, "Cirrova-instance-unique", out bool premier);
         if (!premier)
         {
-            MessageBox.Show("Cirrova est déjà lancé (icône dans la barre des tâches).",
-                "Cirrova", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            // Pas de fenêtre ici : tant qu'elle serait ouverte, cette copie garderait le verrou
+            // et l'installateur croirait que l'appli tourne encore. La première copie affiche le message.
+            if (EventWaitHandle.TryOpenExisting(Installation.EvenementDejaLance, out var signal))
+                using (signal) signal.Set();
             return;
         }
         ApplicationConfiguration.Initialize();
