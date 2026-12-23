@@ -581,7 +581,8 @@ public final class MainActivity extends Activity {
         String quoi = chemins.size() == 1 ? (dossiers == 1 ? "Le dossier et tout son contenu seront supprimés" : "Le fichier sera supprimé")
                 : dossiers == 0 ? "Ces fichiers seront supprimés" : "Ces éléments seront supprimés, avec tout le contenu des dossiers (" + dossiers + "),";
         Ui.confirmer(this, "Supprimer " + designer(chemins) + " ?",
-                quoi + " du cloud, sur tous les appareils.\n\nSi le versioning est activé sur le bucket, tu pourras " + (chemins.size() == 1 ? "le" : "les") + " récupérer dans la corbeille cloud.",
+                quoi + " du cloud, sur tous les appareils.\n\n" + (l.versionsDisponibles() ? "Si le versioning est activé sur le bucket, tu pourras " + (chemins.size() == 1 ? "le" : "les") + " récupérer dans la corbeille cloud."
+                        : l.parNavigateur() ? "Tu pourras peut-être " + (chemins.size() == 1 ? "le" : "les") + " récupérer dans la corbeille du site de " + l.nomFournisseur() + "." : "Ce service n'a pas de corbeille : c'est définitif."),
                 "Supprimer", () -> { quitterSelection(); lot("Suppression…", "supprimé", chemins, ch -> Operations.supprimer(this, l, ch)); });
     }
 

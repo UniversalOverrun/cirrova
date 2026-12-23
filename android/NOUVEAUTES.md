@@ -1,5 +1,13 @@
 # Nouveautés de Cirrova pour Android
 
+## 0.5.0
+
+- Nouveaux services, les mêmes que sur Windows : Google Drive, OneDrive, Dropbox, Box, Azure Blob Storage, SFTP, FTP et FTPS, WebDAV (Nextcloud, ownCloud…) et SMB (NAS, partage Windows). Backblaze B2, Amazon S3 et Google Cloud Storage ont leur propre choix dans la liste. Tes lecteurs actuels ne changent pas.
+- Historique, liste des appareils et verrous marchent avec ces services, si tous tes appareils utilisent le même dossier de départ. La corbeille et les anciennes versions restent réservées aux services S3 qui les proposent : ailleurs, Cirrova le dit.
+- Google Drive demande de créer son propre accès, gratuit : https://github.com/UniversalOverrun/cirrova/blob/main/GOOGLE-DRIVE.md
+- SFTP : mot de passe ou fichier de clé. L'identité du serveur est retenue à la première connexion ; si elle change, Cirrova refuse et le dit.
+- L'appli est plus lourde (environ 15 Mo de plus à télécharger), car elle contient maintenant le moteur rclone qui parle à ces services.
+
 ## 0.4.0
 
 - Sélection de plusieurs fichiers et dossiers : appui long sur le premier, puis touche les autres. « Tout » prend tout le dossier. Le lot se copie, se déplace ou se supprime en une fois.

@@ -25,7 +25,7 @@ public static class Partage
 
     private static readonly ConcurrentDictionary<string, Etat> _etats = new();
     // Le réglage du lecteur fait partie de la clé : le changer repart de zéro.
-    private static Etat De(Connexion c) => _etats.GetOrAdd($"{c.Id}|{c.Endpoint}|{c.Bucket}", _ => new Etat());
+    private static Etat De(Connexion c) => _etats.GetOrAdd($"{c.Id}|{c.Fournisseur}|{c.Endpoint}|{c.Utilisateur}|{c.Bucket}", _ => new Etat());
 
     /// <summary>Pourquoi les buckets n'ont pas pu être trouvés (null si tout va bien).</summary>
     public static string? Erreur(Connexion c) => De(c).Erreur;

@@ -1,5 +1,12 @@
 # Nouveautés de Cirrova
 
+## 0.5.0
+
+- Nouveaux services : Google Drive, OneDrive, Dropbox, Box, Azure Blob Storage, SFTP, FTP et FTPS, WebDAV (Nextcloud, ownCloud…) et SMB (NAS, partage Windows). Backblaze B2, Amazon S3 et Google Cloud Storage ont leur propre choix dans la liste. Tes lecteurs actuels ne changent pas.
+- L'historique, la liste des PC et les verrous marchent aussi avec ces services. La corbeille et les anciennes versions restent réservées aux services S3 qui les proposent : ailleurs, Cirrova le dit au lieu d'afficher une liste vide.
+- Google Drive demande de créer son propre accès, gratuit : https://github.com/UniversalOverrun/cirrova/blob/main/GOOGLE-DRIVE.md
+- SFTP : l'identité du serveur est retenue à la première connexion. Si elle change, Cirrova refuse de se connecter et le dit.
+
 ## 0.4.5
 
 - Nouvelle adresse des mises à jour : https://github.com/UniversalOverrun/cirrova. Les versions précédentes y sont redirigées par GitHub.

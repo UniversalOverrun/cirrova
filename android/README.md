@@ -1,6 +1,6 @@
 # Cirrova pour Android
 
-Ouvre sur un téléphone Android (10 et plus) les mêmes clouds que Cirrova pour Windows : mêmes buckets, même historique, mêmes verrous.
+Ouvre sur un téléphone Android (10 et plus) les mêmes clouds que Cirrova pour Windows : mêmes services, même historique, mêmes verrous.
 
 ## Installer
 
@@ -9,7 +9,7 @@ Ouvre sur un téléphone Android (10 et plus) les mêmes clouds que Cirrova pour
 2. Touche le fichier. Android demande d'autoriser l'appli qui l'ouvre à « installer des applis inconnues » : autorise, puis « Installer ».
    Si Play Protect affiche « Appli non reconnue », choisis « Plus de détails », puis « Installer quand même ».
 3. Si Cirrova est déjà installé, ne le désinstalle pas : la nouvelle version s'installe par-dessus et garde tes lecteurs, tes clés et tes réglages.
-4. Au premier lancement, ajoute ton lecteur : menu ⋮ > « Ajouter un lecteur », puis fournisseur, clés et bucket.
+4. Au premier lancement, ajoute ton lecteur : menu ⋮ > « Ajouter un lecteur », puis le service et ton compte. La liste des services est dans le [README principal](../README.md#services).
 
 ## Utiliser
 
@@ -29,10 +29,17 @@ Ouvre sur un téléphone Android (10 et plus) les mêmes clouds que Cirrova pour
 - Une mise à jour automatique s'installe seule à partir d'Android 12 si Cirrova a le droit d'installer des applis. Sinon, ou si
   Android demande une confirmation, elle est proposée dans une notification. Android choisit le moment exact dans la plage.
 
+- Google Drive : le Client ID et le Client secret créés pour le PC servent aussi sur le téléphone. Voir [GOOGLE-DRIVE.md](../GOOGLE-DRIVE.md).
+- SFTP, FTP et SMB : copier un fichier passe par le téléphone, donc consomme des données. Déplacer ou renommer se fait sur le serveur.
+- SMB : seulement sur le réseau de ton NAS ou avec un VPN.
+
 ## Fabriquer
 
-Avec le SDK Android (sans Gradle ni bibliothèque) : `CLE=ma-cle.jks MDP=… android/construire.sh Cirrova.apk`.
-Les essais sont dans `tests/` : `essayer.sh` pilote un émulateur et un PC simulé qui partagent un cloud S3 local.
+Avec le SDK et le NDK Android et Go (sans Gradle) : `CLE=ma-cle.jks MDP=… android/construire.sh Cirrova.apk`.
+Les essais sont dans `tests/` : `essayer.sh` pilote un émulateur et un PC simulé qui partagent un cloud S3 puis un serveur SFTP local ; `moteur.sh` essaie sur un PC le code des autres services.
+
+Les services autres que S3 passent par `moteur/` : rclone, réduit à ces services, que l'appli lance et interroge à l'intérieur du
+téléphone. Les clouds S3 ne s'en servent pas.
 
 Pour publier : augmente `versionName` et `versionCode` dans `AndroidManifest.xml`, complète `NOUVEAUTES.md`, puis, dans l'onglet
 Actions > Cirrova Android, clique « Run workflow ». La publication utilise les secrets `CLE_ANDROID` (fichier de clé en base64) et

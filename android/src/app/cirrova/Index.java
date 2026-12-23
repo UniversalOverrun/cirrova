@@ -69,7 +69,7 @@ public final class Index {
 
     private static Liste relire(Context c, Lecteur l, String dossier) throws IOException {
         List<Element> res = new ArrayList<>();
-        S3 s3 = l.client(c);
+        Cloud s3 = l.client(c);
         if (dossier.isEmpty()) {
             List<String> b = l.tous() ? s3.buckets() : l.buckets();
             for (String nom : b) res.add(dossierElement(nom + "/"));
@@ -184,7 +184,7 @@ public final class Index {
     public static List<Element> chercher(Context c, Lecteur l, String texte, int max) throws IOException {
         List<Element> res = new ArrayList<>();
         String t = texte.toLowerCase(Locale.ROOT);
-        S3 s3 = l.client(c);
+        Cloud s3 = l.client(c);
         List<String> buckets = l.tous() ? s3.buckets() : l.buckets();
         for (String b : buckets) {
             for (S3.Objet o : s3.lister(b, "", false).objets) {

@@ -4,9 +4,23 @@
 //   Pc recuperer BUCKET                 envoie les fichiers oubliés dans un ancien dossier du cache
 //   Pc premier BUCKET                   garde ses fichiers ouverts 31 s, puis affiche ce qui est bloqué ici
 //   Pc lire BUCKET                      affiche ce que ce PC voit des autres
+//   Pc compte BUCKET [SECRET [PHRASE]]  crée le compte d'un service autre que S3, ou le met à jour s'il existe, puis le teste
+// CONNEXION (JSON, facultatif) remplace le cloud S3 d'essai : voir tests/comptes.
 using Cirrova;
 
-var c = new Connexion { Id = "lecteur1", Bucket = args[1], Fournisseur = Fournisseur.AutreS3, EndpointPerso = "http://127.0.0.1:5588" };
+var json = new System.Text.Json.JsonSerializerOptions { Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() } };
+var c = Environment.GetEnvironmentVariable("CONNEXION") is { Length: > 0 } service ? System.Text.Json.JsonSerializer.Deserialize<Connexion>(service, json)!
+    : new Connexion { Fournisseur = Fournisseur.AutreS3, EndpointPerso = "http://127.0.0.1:5588" };
+(c.Id, c.Bucket) = ("lecteur1", args[1]);
+if (args[0] == "compte")
+{
+    try { await Comptes.CreerAsync(c, new SecretsCompte(args.ElementAtOrDefault(2) ?? "", args.ElementAtOrDefault(3) ?? ""), !File.Exists(c.FichierCompte)); }
+    catch (InvalidOperationException e) { Console.WriteLine($"REFUS {e.Message}"); return; }
+    if (c.ParNavigateur && Environment.GetEnvironmentVariable("FAUX_INTERNET") == null) { Console.WriteLine("JETON"); return; }   // le vrai service n'est pas joignable pendant les essais
+    var (code, erreur) = await Comptes.TesterAsync(c, c.Chemin);
+    Console.WriteLine(code == 0 ? "CONNECTE" : $"ECHEC {Comptes.Traduire(erreur) ?? erreur}");
+    return;
+}
 var suivi = new SuiviCache(c);
 var verrous = new GestionVerrous(c, suivi);
 void Bloques()
@@ -65,7 +79,11 @@ static string Ligne(string objet, string msg) => System.Text.Json.JsonSerializer
 namespace Cirrova
 {
     // Ce qui n'existe que sous Windows.
-    public static class Identifiants { public static (string CleAcces, string CleSecrete)? Lire(string cible) => ("essai", "essai"); }
+    public static class Identifiants
+    {
+        public static (string CleAcces, string CleSecrete)? Lire(string cible) => ("essai", "essai");
+        public static void Enregistrer(string cible, string cleAcces, string cleSecrete) { }
+    }
     public static class Prerequis
     {
         public static string? CheminRclone() => Environment.GetEnvironmentVariable("RCLONE_ESSAI");

@@ -51,14 +51,16 @@ public final class Operations {
     public static void supprimer(Context c, Lecteur l, String chemin) throws IOException {
         if (Chemins.cle(chemin).isEmpty()) throw new IOException("Un bucket ne se supprime pas depuis l'appli.");
         Verrous.verifier(c, l, chemin);
-        S3 s3 = l.client(c);
+        Cloud s3 = l.client(c);
         Base b = Base.get(c);
         if (Chemins.dossier(chemin)) {
             String bucket = Chemins.bucket(chemin);
             List<S3.Objet> objets = s3.lister(bucket, Chemins.cle(chemin), false).objets;
+            boolean entier = s3.vraisDossiers();
+            if (entier) s3.supprimer(bucket, Chemins.cle(chemin), null);
             for (S3.Objet o : objets) {
                 String ch = bucket + "/" + o.cle;
-                s3.supprimer(bucket, o.cle, null);
+                if (!entier) s3.supprimer(bucket, o.cle, null);
                 Cache.oublier(c, l.id, ch);
                 if (!o.dossier) Journal.noter(c, l, false, "Deleted", ch);
             }
@@ -92,15 +94,17 @@ public final class Operations {
         if (dossier ? Fournisseur.ecritureDans(l.id, de) : Fournisseur.enEcriture(l.id, de)) throw new IOException("« " + Chemins.nom(de) + " » est en cours d'écriture par une appli : ferme-le, puis recommence.");
         for (Index.Element e : Index.lister(c, l, versDossier, true))
             if (e.nom.equalsIgnoreCase(nom) && !e.chemin.equals(de)) throw new IOException("« " + nom + " » existe déjà à cet endroit.");
-        S3 s3 = l.client(c);
+        Cloud s3 = l.client(c);
         Base b = Base.get(c);
         if (dossier) {
             String bucket = Chemins.bucket(de);
-            for (S3.Objet o : s3.lister(bucket, Chemins.cle(de), false).objets) {
+            List<S3.Objet> objets = s3.lister(bucket, Chemins.cle(de), false).objets;
+            boolean entier = s3.vraisDossiers();
+            if (entier && s3.info(bucket, Chemins.cle(de)) != null) s3.deplacer(bucket, Chemins.cle(de), Chemins.bucket(vers), Chemins.cle(vers));
+            for (S3.Objet o : objets) {
                 String ch = bucket + "/" + o.cle;
                 String nv = vers + ch.substring(de.length());
-                s3.copier(bucket, o.cle, null, Chemins.bucket(nv), Chemins.cle(nv));
-                s3.supprimer(bucket, o.cle, null);
+                if (!entier) s3.deplacer(bucket, o.cle, Chemins.bucket(nv), Chemins.cle(nv));
                 boolean enAttente = b.envoi(l.id, ch) != null;
                 Cache.renommer(c, l.id, ch, nv);
                 if (enAttente) suivreCopie(c, l, nv);
@@ -114,8 +118,7 @@ public final class Operations {
             Base.Envoi e = b.envoi(l.id, de);
             S3.Objet o = s3.info(Chemins.bucket(de), Chemins.cle(de));
             if (o != null) {
-                s3.copier(Chemins.bucket(de), Chemins.cle(de), null, Chemins.bucket(vers), Chemins.cle(vers));
-                s3.supprimer(Chemins.bucket(de), Chemins.cle(de), null);
+                s3.deplacer(Chemins.bucket(de), Chemins.cle(de), Chemins.bucket(vers), Chemins.cle(vers));
             } else if (e == null) throw new IOException("Fichier introuvable dans le cloud.");
             Cache.renommer(c, l.id, de, vers);
             if (o != null && e != null) suivreCopie(c, l, vers);
@@ -148,13 +151,16 @@ public final class Operations {
             if (dossier ? e.chemin.startsWith(de) : e.chemin.equals(de))
                 throw new IOException("« " + Chemins.nom(e.chemin) + " » n'est pas encore envoyé dans le cloud : attends la fin de l'envoi, puis recommence.");
         String vers = versDossier + nomLibre(c, l, versDossier, Chemins.nom(de), dossier) + (dossier ? "/" : "");
-        S3 s3 = l.client(c);
+        Cloud s3 = l.client(c);
         if (dossier) {
             if (vers.startsWith(de)) throw new IOException("Impossible de copier un dossier dans lui-même.");
             String bucket = Chemins.bucket(de);
-            for (S3.Objet o : s3.lister(bucket, Chemins.cle(de), false).objets) {
+            List<S3.Objet> objets = s3.lister(bucket, Chemins.cle(de), false).objets;
+            boolean entier = s3.vraisDossiers();
+            if (entier) s3.copier(bucket, Chemins.cle(de), null, Chemins.bucket(vers), Chemins.cle(vers));
+            for (S3.Objet o : objets) {
                 String nv = vers + (bucket + "/" + o.cle).substring(de.length());
-                s3.copier(bucket, o.cle, null, Chemins.bucket(nv), Chemins.cle(nv));
+                if (!entier) s3.copier(bucket, o.cle, null, Chemins.bucket(nv), Chemins.cle(nv));
                 if (!o.dossier) Journal.noter(c, l, false, "Copied (new)", nv);
             }
             Journal.noter(c, l, false, "Directory created", vers);

@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="app.cirrova"
-    android:versionCode="4"
-    android:versionName="0.4.0">
+    android:versionCode="5"
+    android:versionName="0.5.0">
 
     <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="34" />
 
@@ -23,6 +23,8 @@
         android:roundIcon="@mipmap/ic_launcher"
         android:theme="@android:style/Theme.DeviceDefault.DayNight"
         android:allowBackup="false"
+        android:extractNativeLibs="true"
+        android:networkSecurityConfig="@xml/reseau"
         android:supportsRtl="false">
 
         <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop"
@@ -39,7 +41,7 @@
             </intent-filter>
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/raccourcis" />
         </activity>
-        <activity android:name=".LecteurActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".LecteurActivity" android:exported="false" android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".EtatActivity" android:exported="false" />
         <activity android:name=".HistoriqueActivity" android:exported="false" />
         <activity android:name=".CorbeilleActivity" android:exported="false" />

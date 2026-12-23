@@ -10,11 +10,19 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 
-/** Service de premier plan pendant les envois : notification « Envoi vers le cloud… », Android ne coupe pas l'appli. */
+/** Service de premier plan pendant les envois et les connexions dans le navigateur : avec sa notification, Android ne coupe pas l'appli. */
 public final class TransfertService extends Service {
     static final int NOTIF = 1;
     private final Handler h = new Handler(Looper.getMainLooper());
     private final Runnable maj = this::actualiser;
+
+    private static volatile boolean connexion;
+
+    /** L'utilisateur se connecte dans son navigateur : l'appli, passée derrière, doit rester active pour recevoir la réponse. */
+    static void connexion(Context c, boolean enCours) {
+        connexion = enCours;
+        if (enCours) demarrer(c);
+    }
 
     public static void demarrer(Context c) {
         try {
@@ -43,7 +51,7 @@ public final class TransfertService extends Service {
     }
 
     private void actualiser() {
-        if (!Envois.actif() && Base.get(this).tousLesEnvois().isEmpty()) {
+        if (!connexion && !Envois.actif() && Base.get(this).tousLesEnvois().isEmpty()) {
             stopForeground(STOP_FOREGROUND_REMOVE);
             stopSelf();
             return;
@@ -66,6 +74,9 @@ public final class TransfertService extends Service {
             b.setContentTitle("Envoi de « " + Chemins.nom(e.chemin) + " »")
              .setContentText(pct + " % · " + Chemins.taille((long) e.vitesse()) + "/s" + (n > 1 ? " · " + (n - 1) + " autre(s) en attente" : ""))
              .setProgress(100, pct, e.total <= 0);
+        } else if (n == 0) {
+            b.setContentTitle(connexion ? "Connexion à ton compte" : "Envoi vers le cloud")
+             .setContentText(connexion ? "Accepte dans le navigateur, puis reviens dans Cirrova." : "Presque terminé");
         } else {
             String raison = Envois.attenteReseau;
             b.setContentTitle(n + " fichier(s) à envoyer vers le cloud")

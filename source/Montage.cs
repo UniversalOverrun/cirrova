@@ -60,7 +60,9 @@ public sealed class Montage : IDisposable
             "--vfs-cache-min-free-space", "5G",   // ne remplit jamais le disque du cache : garde 5 Go libres
             // Index des dossiers : gardé en mémoire sans expiration, et remis à jour en arrière-plan
             // (RafraichirIndexAsync) au lieu d'être relu sur le cloud à chaque ouverture de dossier.
-            "--dir-cache-time", "8760h",
+            // Les comptes (Google Drive…) annoncent eux-mêmes leurs changements. Un serveur n'annonce rien et ne sait pas
+            // lister tous ses dossiers d'un coup : chaque dossier ouvert y est relu après ce délai.
+            "--dir-cache-time", cfg.AvecBuckets ? "8760h" : cfg.ParNavigateur ? "1h" : $"{Math.Max(cfg.RafraichissementSecondes, 15)}s",
             "--fast-list",                 // index construit en quelques grosses requêtes (1 par 1000 fichiers)
             "--use-server-modtime",        // date du serveur : évite une requête par fichier pour sa date
             "--vfs-fast-fingerprint",
@@ -84,6 +86,8 @@ public sealed class Montage : IDisposable
             "--rc", "--rc-addr", $"127.0.0.1:{port}",
             "--rc-user", "cko", "--rc-pass", motDePasseRc
         };
+
+        if (cfg.ParNavigateur) args.AddRange(new[] { "--poll-interval", $"{Math.Max(cfg.RafraichissementSecondes, 15)}s" });
 
         // Masque le dossier interne de l'historique ; en mode multiple, ne montre que les buckets choisis.
         if (cfg.Tous || cfg.Multi)
@@ -159,16 +163,20 @@ public sealed class Montage : IDisposable
     {
         // Attend la fin d'une mise à jour déjà en cours, puis en relance une.
         for (var i = 0; i < 1200 && Volatile.Read(ref _indexEnCours) == 1; i++) await Task.Delay(500);
+        if (Connexion is { AvecBuckets: false }) await AppelRcAsync("vfs/forget");
         if (!await RafraichirIndexAsync()) throw new InvalidOperationException("rclone ne répond pas");
     }
 
-    /// <summary>Relit toute l'arborescence du cloud en arrière-plan (liste récursive) et met à jour l'index.</summary>
+    /// <summary>
+    /// Relit l'arborescence du cloud en arrière-plan et met à jour l'index : tout pour les clouds à buckets (liste récursive),
+    /// seulement le premier dossier pour les autres (voir --dir-cache-time).
+    /// </summary>
     private async Task<bool> RafraichirIndexAsync()
     {
         if (!Monte || Interlocked.Exchange(ref _indexEnCours, 1) == 1) return false;
         try
         {
-            var rep = await AppelRcAsync("vfs/refresh", "{\"recursive\":\"true\"}", TimeSpan.FromMinutes(30));
+            var rep = await AppelRcAsync("vfs/refresh", Connexion is { AvecBuckets: false } ? "{}" : "{\"recursive\":\"true\"}", TimeSpan.FromMinutes(30));
             using (var doc = JsonDocument.Parse(rep))
                 if (doc.RootElement.TryGetProperty("result", out var res))
                     foreach (var p in res.EnumerateObject())
@@ -222,7 +230,7 @@ public sealed class Montage : IDisposable
         return n;
     }
 
-    private static int PortLibre()
+    internal static int PortLibre()
     {
         var l = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
         l.Start();
@@ -257,6 +265,11 @@ public static class Rclone
         // enregistrements par renommage (fichier vidé à 0 octet). Passé par variable d'environnement, car un
         // rclone officiel antérieur à la 1.74 refuserait l'option et ne monterait plus le lecteur.
         psi.Environment["RCLONE_VFS_HANDLE_CACHING"] = "0s";
+        if (!cfg.EstS3)
+        {
+            Comptes.Preparer(psi, cfg, cles.CleSecrete);
+            return psi;
+        }
         psi.Environment["RCLONE_CONFIG_CNX_TYPE"] = "s3";
         psi.Environment["RCLONE_CONFIG_CNX_PROVIDER"] = cfg.FournisseurRclone;
         psi.Environment["RCLONE_CONFIG_CNX_ENDPOINT"] = cfg.Endpoint;

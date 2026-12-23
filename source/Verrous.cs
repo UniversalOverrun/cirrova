@@ -204,6 +204,7 @@ public static class Presence
     /// <summary>Les 4 derniers caractères de la clé d'accès (jamais la clé secrète) : suffisant pour la reconnaître.</summary>
     public static string SuffixeCle(Connexion c)
     {
+        if (!c.EstS3) return "—";
         var cle = Identifiants.Lire(c.Cible)?.CleAcces ?? "";
         return cle.Length >= 4 ? "…" + cle[^4..] : "?";
     }

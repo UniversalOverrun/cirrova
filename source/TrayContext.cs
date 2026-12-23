@@ -136,8 +136,10 @@ public sealed class TrayContext : ApplicationContext
             sous.DropDownItems.Add(new ToolStripMenuItem("Monter", null, (_, _) => Monter(cnx, silencieux: false)) { Enabled = !monte });
             sous.DropDownItems.Add(new ToolStripMenuItem("Démonter", null, async (_, _) => await DemonterAsync(cnx)) { Enabled = monte });
             sous.DropDownItems.Add(new ToolStripMenuItem("Forcer la synchro", null, async (_, _) => await ForcerSynchroAsync(cnx)) { Enabled = monte });
-            sous.DropDownItems.Add(new ToolStripMenuItem("Anciennes versions d'un fichier…", null, (_, _) => AnciennesVersions(cnx)) { Enabled = monte });
-            sous.DropDownItems.Add(new ToolStripMenuItem("Corbeille cloud…", null, (_, _) => OuvrirCorbeille(cnx)));
+            sous.DropDownItems.Add(new ToolStripMenuItem("Anciennes versions d'un fichier…", null, (_, _) => AnciennesVersions(cnx))
+                { Enabled = monte && c.VersionsDisponibles, ToolTipText = c.VersionsDisponibles ? "" : Connexion.SansVersions });
+            sous.DropDownItems.Add(new ToolStripMenuItem("Corbeille cloud…", null, (_, _) => OuvrirCorbeille(cnx))
+                { Enabled = c.VersionsDisponibles, ToolTipText = c.VersionsDisponibles ? "" : Connexion.SansVersions });
             if (monte && _montages.TryGetValue(c.Id, out var mi))
                 sous.DropDownItems.Add(new ToolStripMenuItem(mi.DernierIndex is { } d
                     ? $"Index des dossiers à jour ({d:HH:mm:ss})" : "Index des dossiers en construction…") { Enabled = false });
@@ -389,6 +391,7 @@ public sealed class TrayContext : ApplicationContext
     private void OuvrirCorbeille(Connexion? c)
     {
         if (_cfg.Connexions.Count == 0) return;
+        if (!_cfg.Connexions.Any(x => x.VersionsDisponibles)) { Bulle(Connexion.SansVersions, ToolTipIcon.Info); return; }
         new CorbeilleForm(_cfg, EstMonte, c).Show();
     }
 

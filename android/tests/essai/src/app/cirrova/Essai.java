@@ -36,7 +36,20 @@ public final class Essai extends Instrumentation {
         try {
             switch (args.getString("cas")) {
                 case "lecteur": lecteur(args.getString("bucket")); break;
+                case "compte": compte(); break;
+                case "moteur": moteur(); break;
                 case "ecrire": for (String f : liste("fichiers")) ecrire(f, args.getString("contenu", f)); fin(); break;
+                case "coupure":
+                    for (String f : liste("fichiers")) {
+                        File local = Cache.fichier(c, l().id, f);
+                        try (OutputStream o = new FileOutputStream(local)) { o.write(f.getBytes(StandardCharsets.UTF_8)); }
+                        Envois.ajouter(c, l(), f, local, true);
+                        for (int i = 0; i < 90 && Base.get(c).envoi(l().id, f) != null && Base.get(c).envoi(l().id, f).erreur == null; i++) Thread.sleep(500);
+                        Base.Envoi e = Base.get(c).envoi(l().id, f);
+                        dire(e == null ? "ÉCHEC   envoyé malgré la coupure" : "EN ATTENTE " + f + " : " + e.erreur);
+                    }
+                    break;
+                case "relancer": Envois.relancer(c); fin(); break;
                 case "ouvrir": for (String f : liste("fichiers")) dire("LU " + new String(lireDoc(f), StandardCharsets.UTF_8)); break;
                 case "supprimer": for (String f : liste("fichiers")) tenter(f, () -> DocumentsContract.deleteDocument(c.getContentResolver(), uri(f))); fin(); break;
                 case "renommer": tenter(args.getString("de"), () -> DocumentsContract.renameDocument(c.getContentResolver(), uri(args.getString("de")), args.getString("vers"))); fin(); break;
@@ -78,6 +91,90 @@ public final class Essai extends Instrumentation {
         Reglages.enregistrer(c, l);
         Reglages.appareil(c, "TELEPHONE");
         dire("LECTEUR " + l().bucket + " " + Cles.lire(c, l.id)[0]);
+    }
+
+    private <T> T champ(Activity a, String nom) throws Exception {
+        java.lang.reflect.Field f = LecteurActivity.class.getDeclaredField(nom);
+        f.setAccessible(true);
+        @SuppressWarnings("unchecked") T t = (T) f.get(a);
+        return t;
+    }
+
+    private static android.widget.Button bouton(android.view.View v, String texte) {
+        if (v instanceof android.widget.Button && ((android.widget.Button) v).getText().toString().equals(texte)) return (android.widget.Button) v;
+        if (v instanceof android.view.ViewGroup) for (int i = 0; i < ((android.view.ViewGroup) v).getChildCount(); i++) {
+            android.widget.Button b = bouton(((android.view.ViewGroup) v).getChildAt(i), texte);
+            if (b != null) return b;
+        }
+        return null;
+    }
+
+    /** Remplace le lecteur par un serveur SFTP, en remplissant le vrai écran d'ajout. */
+    private void compte() throws Exception {
+        Lecteur ancien = l();
+        Activity a = startActivitySync(new Intent(c, LecteurActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        android.widget.Spinner service = champ(a, "fournisseur");
+        for (int i = 0; i < service.getCount(); i++) {   // chaque service montre ses champs, sans erreur
+            final int n = i;
+            runOnMainSync(() -> service.setSelection(n));
+            waitForIdleSync();
+            StringBuilder s = new StringBuilder();
+            for (String x : new String[]{"region", "typeDav", "endpoint", "port", "securite", "acces", "secrete", "choisirCle", "connecter", "bucket", "racine"})
+                if (((android.view.View) champ(a, x)).isShown()) s.append(' ').append(x);
+            dire("CHAMPS " + service.getSelectedItem() + " :" + s + " : « " + ((android.widget.TextView) champ(a, "nom")).getText() + " »");
+        }
+        runOnMainSync(() -> service.setSelection(Arrays.asList(Lecteur.SERVICES.keySet().toArray()).indexOf(Lecteur.SFTP)));
+        waitForIdleSync();
+        String[] champs = {"endpoint", "127.0.0.1", "port", "5589", "acces", "essai", "secrete", "faux", "racine", "Mes docs", "nom", "NAS"};
+        for (int i = 0; i < champs.length; i += 2) {
+            android.widget.EditText e = champ(a, champs[i]);
+            final String v = champs[i + 1];
+            runOnMainSync(() -> e.setText(v));
+        }
+        String r = toucher(a, "Tester la connexion");
+        verifier(r.equals("Échec : Identifiant ou mot de passe refusé."), "mauvais mot de passe : " + r);
+        android.widget.EditText secrete = champ(a, "secrete");
+        runOnMainSync(() -> secrete.setText("essai"));
+        r = toucher(a, "Tester la connexion");
+        verifier(r.equals("Connexion réussie."), "test : " + r);
+        r = toucher(a, "Enregistrer");
+        for (int i = 0; i < 20 && !a.isFinishing(); i++) Thread.sleep(250);
+        verifier(a.isFinishing(), "enregistré : " + r);
+        Reglages.supprimer(c, ancien.id);
+        dire("LECTEUR " + l().nom + " " + l().resume());
+    }
+
+    private String toucher(Activity a, String bouton) throws Exception {
+        android.widget.Button b = bouton(a.getWindow().getDecorView(), bouton);
+        android.widget.TextView etat = champ(a, "etat");
+        runOnMainSync(b::performClick);
+        for (int i = 0; i < 240 && !a.isFinishing(); i++) { Thread.sleep(250); if (!etat.getText().toString().endsWith("…")) break; }
+        return etat.getText().toString();
+    }
+
+    /** Ce qui dépend d'Android dans le moteur : noms de domaine, certificats, page de connexion. */
+    private void moteur() throws Exception {
+        Rclone r = Comptes.rclone(c);
+        Lecteur l = new Lecteur();
+        l.fournisseur = Lecteur.WEBDAV;
+        l.typeWebDav = "other";
+        l.hote = "https://github.com";
+        l.compte = Comptes.creer(r, l, new Comptes.Secrets(), null);
+        String e = "(accepté)";
+        try { Comptes.tester(r, l); } catch (IOException x) { e = x.getMessage(); }
+        verifier(!e.startsWith("Serveur injoignable") && !e.contains("certificat"), "nom de domaine et certificat : " + e);
+        l.fournisseur = Lecteur.DROPBOX;
+        r.oublierLien();
+        Thread t = new Thread(() -> { try { Comptes.creer(r, l, new Comptes.Secrets(), null); } catch (IOException ignored) { } });
+        t.start();
+        for (int i = 0; i < 60 && r.lien() == null; i++) Thread.sleep(250);
+        verifier(r.lien() != null, "page de connexion annoncée");
+        if (r.lien() != null) {
+            java.net.HttpURLConnection h = (java.net.HttpURLConnection) new java.net.URL(r.lien()).openConnection();
+            h.setInstanceFollowRedirects(false);
+            verifier(h.getResponseCode() / 100 == 3 && h.getHeaderField("Location").startsWith("https://www.dropbox.com/"), "page de connexion : envoie vers Dropbox");
+        }
+        r.arreter();
     }
 
     private interface Action { void faire() throws Exception; }

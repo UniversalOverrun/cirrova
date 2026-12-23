@@ -41,7 +41,13 @@ internal static class Program
         }
 
 #if TEST_MAJ
-        // Copie d'essai seulement : montre la fenêtre de réglage pour les captures des tests automatiques.
+        // Copie d'essai seulement : fenêtres pilotées par les tests automatiques.
+        if (args.Length >= 3 && args[1] == "--essai-lecteur")
+        {
+            ApplicationConfiguration.Initialize();
+            EssaiLecteur.Lancer(args[2], args[3..]);
+            return;
+        }
         if (args.Length >= 2 && args[1] == "--fenetre-maj")
         {
             ApplicationConfiguration.Initialize();

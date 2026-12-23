@@ -77,6 +77,36 @@ jobs:
       - name: Deux PC simulés se voient, quel que soit leur réglage
         run: sudo env "PATH=$PATH" "DOTNET_ROOT=$DOTNET_ROOT" tests/partage/tester.sh "$RUNNER_TEMP/rclone"
 
+  essai-services:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 8.0.x
+      - name: rclone et serveurs d'essai
+        run: |
+          GOTOOLCHAIN=auto GOBIN="$RUNNER_TEMP" go install github.com/rclone/rclone@v1.76.1 & r=$!
+          sudo apt-get update -qq && sudo apt-get install -y -qq samba >/dev/null
+          python3 -m venv "$RUNNER_TEMP/python" && "$RUNNER_TEMP/python/bin/pip" install -q pyftpdlib==2.2.0 pyopenssl
+          npm install --silent --prefix "$RUNNER_TEMP/azurite" azurite@3
+          wait $r
+      - name: SFTP, FTP, FTPS, WebDAV, SMB, Azure et connexion par le navigateur
+        run: sudo env "PATH=$RUNNER_TEMP/python/bin:$RUNNER_TEMP/azurite/node_modules/.bin:$PATH" "DOTNET_ROOT=$DOTNET_ROOT" tests/comptes/tester.sh "$RUNNER_TEMP/rclone"
+
+  essai-lecteurs:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 8.0.x
+      - name: Fenêtre d'ajout et vrais lecteurs SFTP, FTP et WebDAV
+        shell: pwsh
+        run: tests/windows/Tester-Services.ps1
+
   essai-rclone:
     runs-on: windows-latest
     timeout-minutes: 15
@@ -146,7 +176,7 @@ jobs:
 
   publier:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
-    needs: [fabriquer, essai-partage, essai-rclone, essai-installateur, essai-passage, essai-mise-a-jour]
+    needs: [fabriquer, essai-partage, essai-services, essai-lecteurs, essai-rclone, essai-installateur, essai-passage, essai-mise-a-jour]
     runs-on: ubuntu-latest
     permissions:
       contents: write

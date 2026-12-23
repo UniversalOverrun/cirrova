@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Essais sur un téléphone Android (émulateur) : deux appareils partagent un cloud S3 local, le téléphone et un PC qui
 # fait tourner le vrai code de Cirrova pour Windows (tests/partage). Puis mise à jour depuis un faux GitHub.
-# Usage : essayer.sh RCLONE        Il faut : adb, dotnet, sudo, ANDROID_HOME.
+# Usage : essayer.sh RCLONE        Il faut : adb, dotnet, go, sudo, ANDROID_HOME et le NDK.
 set -euo pipefail
 ici=$(cd "$(dirname "$0")" && pwd); android=$(dirname "$ici")
 rclone=$(realpath "$1"); t=$(mktemp -d); echecs=0; s3=; pids=()
@@ -20,7 +20,7 @@ fichier() { local r; r=$(cat "$t/s3/$1" 2>/dev/null || echo ABSENT); if [ "$r" =
 tel() { local a="-e cas $1" r; shift; while [ $# -gt 0 ]; do a="$a -e $1 '$2'"; shift 2; done
   r=$(adb shell "am instrument -w $a app.cirrova/.Essai" | tr -d '\r')
   if grep -qE 'ÉCHEC|INSTRUMENTATION_FAILED|crashed' <<<"$r"; then echo "$r" >&2; echo x >>"$t/echecs"; fi; echo "$r"; }
-pc() { sudo env "PATH=$PATH" "DOTNET_ROOT=${DOTNET_ROOT:-}" "RCLONE_ESSAI=$rclone" $(env | grep ^RCLONE_CONFIG) XDG_CONFIG_HOME="$t/pc/config" TMPDIR="$t/pc/tmp" \
+pc() { sudo env "PATH=$PATH" "DOTNET_ROOT=${DOTNET_ROOT:-}" "RCLONE_ESSAI=$rclone" $(env | grep ^RCLONE_CONFIG) ${CONNEXION:+"CONNEXION=$CONNEXION"} XDG_CONFIG_HOME="$t/pc/config" TMPDIR="$t/pc/tmp" \
   unshare --uts sh -c 'hostname PC-A; exec dotnet "$@"' _ "$t/bin/Partage.dll" "$@"; }
 # Le PC a des fichiers modifiés, pas encore envoyés : un vrai cache rclone.
 pc_utilise() { mkdir -p "$t/pc"/{config,tmp}
@@ -31,7 +31,8 @@ pc_utilise() { mkdir -p "$t/pc"/{config,tmp}
 echo "== Fabrication"
 keytool -genkeypair -keystore "$t/a.jks" -alias cirrova -keyalg RSA -keysize 2048 -validity 100 -dname CN=Essai -storepass essai1 2>/dev/null
 keytool -genkeypair -keystore "$t/b.jks" -alias cirrova -keyalg RSA -keysize 2048 -validity 100 -dname CN=Autre -storepass essai1 2>/dev/null
-export MDP=essai1 ESSAI=http://127.0.0.1:8099
+"$android/moteur/construire.sh" "$t/moteur" x86_64
+export MDP=essai1 MOTEUR=$t/moteur ESSAI=http://127.0.0.1:8099
 site=$t/site/page/releases/download; mkdir -p "$site"/android-v9.9.{1,2} "$t/site/api"
 CLE=$t/a.jks "$android/construire.sh" "$t/appli.apk" & un=$!
 CLE=$t/a.jks VERSION=9.9.1 CODE=991 "$android/construire.sh" "$site/android-v9.9.1/Cirrova-Android-9.9.1.apk" & deux=$!
@@ -123,6 +124,38 @@ echo "== Écrans"
 adb logcat -c; echo "$(tel ecrans)" | grep -E 'ok|ÉCHEC'
 plantage=$(adb logcat -d -b crash); if [ -n "$(grep app.cirrova <<<"$plantage")" ]; then echo "ÉCHEC   plantage"; echo "$plantage"; echecs=$((echecs+1)); fi
 
+echo "== Un serveur SFTP remplace le cloud S3 : même appli, même PC"
+mkdir -p "$t/nas/Mes docs"
+serveur_sftp() { "$rclone" serve sftp "$t/nas" --addr 127.0.0.1:5589 --user essai --pass essai --dir-cache-time 1s >>"$t/sftp.log" 2>&1 & sftp=$!; pids+=($sftp); }
+serveur_sftp; adb reverse tcp:5589 tcp:5589
+nas() { local r; r=$(cat "$t/nas/Mes docs/$1" 2>/dev/null || echo ABSENT); if [ "$r" = "$2" ]; then echo "ok      $1 = $2"; else echo "ÉCHEC   $1 : « $r » au lieu de « $2 »"; echecs=$((echecs+1)); fi; }
+tel moteur | grep -E 'ok|ÉCHEC'
+r=$(tel compte); grep -E 'ok|ÉCHEC|CHAMPS' <<<"$r"; contient "$r" "LECTEUR NAS SFTP · 127.0.0.1/Mes docs"
+contient "$(tel ecrire fichiers 'Fichiers/été.txt|Fichiers/note.txt' nouveau oui)" "FAIT Fichiers/été.txt"
+nas été.txt Fichiers/été.txt
+contient "$(tel ecrire fichiers Fichiers/note.txt contenu telephone-tele-1)" "FAIT Fichiers/note.txt"; nas note.txt telephone-tele-1
+tel ouvrir fichiers Fichiers/note.txt >/dev/null; sleep 2; echo 'version du NAS' >"$t/nas/Mes docs/note.txt"; sleep 2
+contient "$(tel ecrire fichiers Fichiers/note.txt contenu telephone)" "FAIT Fichiers/note.txt"
+nas note.txt 'version du NAS'; nas "$(cd "$t/nas/Mes docs" && ls note\ \(récupéré*.txt 2>/dev/null | head -1)" telephone
+tel dossier parent Fichiers/ nom Projet >/dev/null; tel ecrire fichiers 'Fichiers/Projet/a.txt|Fichiers/Projet/b.txt' nouveau oui >/dev/null
+contient "$(tel renommer de Fichiers/Projet/ vers Fini)" "FAIT Fichiers/Projet/"; nas Fini/a.txt Fichiers/Projet/a.txt; nas Projet/a.txt ABSENT
+gestes "touche NAS|touche Fini|long a.txt|touche b.txt|touche Copier|voir Choisis où copier 2 éléments|retour|touche Ici|voir a.txt|voir Fini"
+nas a.txt Fichiers/Projet/a.txt; nas Fini/b.txt Fichiers/Projet/b.txt
+contient "$(tel supprimer fichiers Fichiers/Fini/)" "FAIT Fichiers/Fini/"; [ ! -e "$t/nas/Mes docs/Fini" ] && echo "ok      dossier supprimé" || { echo "ÉCHEC   dossier encore là"; echecs=$((echecs+1)); }
+# Un PC avec le même serveur : historique, verrous et fiches, dans les deux sens.
+export CONNEXION='{"Fournisseur":"Sftp","Hote":"127.0.0.1","Port":5589,"Utilisateur":"essai","Racine":"Mes docs"}'
+sudo rm -rf "$t/pc"; mkdir -p "$t/pc"/{config,tmp}
+contient "$(pc compte Fichiers essai)" CONNECTE
+tel ecrire fichiers Fichiers/été.txt contenu été >/dev/null
+a=$(pc lire Fichiers); debut "$a" "PC TELEPHONE "; contient "$a" "VERROU TELEPHONE Fichiers/été.txt"; contient "$a" "BLOQUE été.txt"
+contient "$a" "HISTORIQUE TELEPHONE Ajouté été.txt"; contient "$a" "HISTORIQUE TELEPHONE Dossier renommé Projet"; absent "$a" ERREUR
+pc publier Fichiers du-pc.txt; b=$(tel lire); contient "$b" "PC PC-A 9.9.9"; contient "$b" "HISTORIQUE PC-A Ajouté du-pc.txt"; absent "$b" ERREUR
+unset CONNEXION
+# Serveur éteint, puis rallumé : l'envoi attend et repart.
+kill $sftp; wait $sftp 2>/dev/null || true
+r=$(adb shell "am instrument -w -e cas coupure -e fichiers Fichiers/coupure.txt app.cirrova/.Essai" | tr -d '\r'); contient "$r" "EN ATTENTE Fichiers/coupure.txt : Serveur injoignable (adresse, port ou connexion Internet)."
+serveur_sftp; sleep 2; tel relancer >/dev/null; nas coupure.txt Fichiers/coupure.txt
+
 echo "== Mises à jour"
 annonce() { python3 - "$t/site" "$@" <<'P'
 import hashlib, json, pathlib, sys
@@ -147,7 +180,7 @@ else
   adb shell dumpsys notification | grep -q 'pkg=app.cirrova' && echo "ok      mise à jour proposée dans une notification" || { echo "ÉCHEC   pas de notification"; echo "$r"; echecs=$((echecs+1)); }
   adb install -r "$site/android-v9.9.1/Cirrova-Android-9.9.1.apk"
 fi
-contient "$(tel ouvrir fichiers docs/note.txt)" "LU suite"   # lecteur et clés toujours là
+contient "$(tel ouvrir fichiers Fichiers/note.txt)" "LU version du NAS"   # lecteur et clés toujours là
 
 [ -s "$t/echecs" ] && echecs=$((echecs+$(wc -l <"$t/echecs")))
 [ "$echecs" = 0 ] && echo "Tout est bon." || { echo "$echecs échec(s)."; exit 1; }
