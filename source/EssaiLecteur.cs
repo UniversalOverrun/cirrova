@@ -45,6 +45,7 @@ internal static class EssaiLecteur
                     }
                     f.Close();
                 }
+                EssaiLettres(Verifie);
                 foreach (var s in services) await ServiceAsync(s.Split(';'), Verifie);
             }
             catch (Exception e) { Verifie("essai", false, e.ToString()); }
@@ -52,6 +53,49 @@ internal static class EssaiLecteur
             hote.Close();
         };
         Application.Run(hote);
+    }
+
+    /// <summary>Les lettres prises dans Windows ne sont pas proposées : disques, lecteur virtuel, lecteur réseau déconnecté.</summary>
+    private static void EssaiLettres(Action<string, bool, string?> verifie)
+    {
+        static void Subst(string arguments) =>
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("subst", arguments) { CreateNoWindow = true })!.WaitForExit();
+        static List<string> Proposees(ConnexionForm f) => Champ<ComboBox>(f, "_lettre").Items.Cast<string>().ToList();
+        const string memorise = @"Network\R";
+        Subst($"S: \"{Path.GetTempPath().TrimEnd('\\')}\"");
+        Microsoft.Win32.Registry.CurrentUser.CreateSubKey(memorise).Dispose();
+        try
+        {
+            var demonte = new Connexion { Lettre = "T", NomAffiche = "Démonté" };
+            using (var f = new ConnexionForm(new Connexion { Lettre = "S" }, new[] { demonte }, nouveau: true))
+            {
+                f.Show();
+                var l = Proposees(f);
+                var windows = Environment.GetLogicalDrives().Select(d => d[..1]).ToList();
+                verifie("lettres : S: bien prise pour l'essai", windows.Contains("S"), string.Join(" ", windows));
+                verifie("lettres : aucune lettre de Windows proposée", !l.Intersect(windows).Any(), string.Join(" ", l));
+                verifie("lettres : lecteur réseau déconnecté non proposé", !l.Contains("R"), string.Join(" ", l));
+                verifie("lettres : lecteur Cirrova démonté non proposé", !l.Contains("T"), string.Join(" ", l));
+                verifie("lettres : première libre choisie", Champ<ComboBox>(f, "_lettre").Text == "U", Champ<ComboBox>(f, "_lettre").Text);
+                Subst("S: /D");
+                Champ<ComboBox>(f, "_lettre").DroppedDown = true;
+                verifie("lettres : S: libérée, proposée à l'ouverture de la liste", Proposees(f).Contains("S"), string.Join(" ", Proposees(f)));
+                verifie("lettres : choix gardé à l'ouverture de la liste", Champ<ComboBox>(f, "_lettre").Text == "U", Champ<ComboBox>(f, "_lettre").Text);
+                f.Close();
+            }
+            Subst($"S: \"{Path.GetTempPath().TrimEnd('\\')}\"");
+            using (var f = new ConnexionForm(new Connexion { Lettre = "S" }, new[] { demonte }, nouveau: false))
+            {
+                f.Show();
+                verifie("lettres : lecteur modifié, sa lettre reste choisie", Champ<ComboBox>(f, "_lettre").Text == "S", Champ<ComboBox>(f, "_lettre").Text);
+                f.Close();
+            }
+        }
+        finally
+        {
+            Subst("S: /D");
+            Microsoft.Win32.Registry.CurrentUser.DeleteSubKey(memorise, false);
+        }
     }
 
     private static async Task ServiceAsync(string[] s, Action<string, bool, string?> verifie)

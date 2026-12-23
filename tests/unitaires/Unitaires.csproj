@@ -7,6 +7,6 @@
     <Version>0.4.0</Version>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../../source/Appli.cs;../../source/PlagesMaj.cs;../../source/MiseAJour.cs" />
+    <Compile Include="../../source/Appli.cs;../../source/PlagesMaj.cs;../../source/MiseAJour.cs;../../source/Lettres.cs" />
   </ItemGroup>
 </Project>

@@ -1,5 +1,9 @@
 # Nouveautés de Cirrova
 
+## 0.5.1
+
+- Ajout d'un lecteur : la liste ne propose plus les lettres déjà utilisées sur ce PC, que ce soit par un disque, une clé USB ou un lecteur réseau, même déconnecté. La première lettre libre est choisie d'office.
+
 ## 0.5.0
 
 - Nouveaux services : Google Drive, OneDrive, Dropbox, Box, Azure Blob Storage, SFTP, FTP et FTPS, WebDAV (Nextcloud, ownCloud…) et SMB (NAS, partage Windows). Backblaze B2, Amazon S3 et Google Cloud Storage ont leur propre choix dans la liste. Tes lecteurs actuels ne changent pas.

@@ -33,6 +33,15 @@ Verifie("aucune plage : jamais", !Regle(tous).Autorise(Le(21, 12)));
 var relu = JsonSerializer.Deserialize<ReglageMaj>(JsonSerializer.Serialize(nuit))!;
 Verifie("réglage enregistré puis relu", relu.Autorise(Le(26, 23)) && !relu.Autorise(Le(27, 23)));
 
+// ---------- Lettres de lecteur ----------
+var prises = new HashSet<string> { "C", "D", "F", "G", "H", "S", "T", "U" };
+var libres = Lettres.Libres(prises);
+Verifie("lettres : aucune lettre prise proposée", !libres.Any(prises.Contains) && libres.Count == 16 && libres[0] == "E");
+Verifie("lettres : la suivante par défaut", Lettres.Choisir(libres, "S") == "V");
+Verifie("lettres : le lecteur modifié garde la sienne", Lettres.Libres(prises, "S").Contains("S") && Lettres.Choisir(Lettres.Libres(prises, "S"), "S") == "S");
+Verifie("lettres : rien après, la dernière avant", Lettres.Choisir(new[] { "E", "I" }, "S") == "I");
+Verifie("lettres : plus aucune libre", Lettres.Choisir(Array.Empty<string>(), "S") == null);
+
 // ---------- Annonce signée ----------
 using var cle = ECDsa.Create(ECCurve.NamedCurves.nistP256);
 var publique = cle.ExportSubjectPublicKeyInfoPem();
