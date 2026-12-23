@@ -8,6 +8,6 @@
     <NoWarn>$(NoWarn);CA1416</NoWarn>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../../source/Appli.cs;../../source/Config.cs;../../source/PlagesMaj.cs;../../source/Montage.cs;../../source/Comptes.cs;../../source/Partage.cs;../../source/Recuperation.cs;../../source/Journal.cs;../../source/Verrous.cs;../../source/SuiviCache.cs;../../source/Corbeille.cs;../../source/Versions.cs" />
+    <Compile Include="../../source/Appli.cs;../../source/Config.cs;../../source/PlagesMaj.cs;../../source/Montage.cs;../../source/Lettres.cs;../../source/Comptes.cs;../../source/Partage.cs;../../source/Recuperation.cs;../../source/Journal.cs;../../source/Verrous.cs;../../source/SuiviCache.cs;../../source/Corbeille.cs;../../source/Versions.cs" />
   </ItemGroup>
 </Project>
