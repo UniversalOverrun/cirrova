@@ -205,6 +205,15 @@ final class Ui {
             });
         }
 
+        /** Avancement élément par élément (copier, déplacer ou supprimer une sélection). */
+        void etape(int fait, int total, String nom) {
+            principal.post(() -> {
+                barre.setIndeterminate(total < 2);
+                barre.setProgress(fait * 1000 / total);
+                texte.setText((total < 2 ? "" : (fait + 1) + " / " + total + " · ") + "« " + nom + " »");
+            });
+        }
+
         void texte(String t) { principal.post(() -> texte.setText(t)); }
         @Override public boolean annule() { return annule; }
         void fermer() { try { dialogue.dismiss(); } catch (Exception ignored) { } }

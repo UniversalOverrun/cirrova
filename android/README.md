@@ -15,7 +15,8 @@ Ouvre sur un téléphone Android (10 et plus) les mêmes clouds que Cirrova pour
 
 - **Envoyer** : bouton « + », ou « Partager » depuis une autre appli > Cirrova. Les derniers dossiers utilisés sont proposés en premier.
 - **Ouvrir** : touche un fichier. S'il est modifié par une autre appli, il repart tout seul vers le cloud.
-- **Renommer, déplacer, supprimer, anciennes versions** : appui long.
+- **Copier, déplacer ou supprimer plusieurs éléments** : appui long sur le premier, touche les autres, puis choisis l'action en bas.
+- **Ouvrir avec, partager, enregistrer sur le téléphone, renommer, anciennes versions** : bouton « ⋮ » à droite de la ligne.
 - **Corbeille, historique, état de la synchro, options** : menu ⋮.
 - Les lecteurs apparaissent aussi dans l'appli Fichiers d'Android et dans les sélecteurs de fichiers des autres applis.
   « Mes fichiers » de Samsung n'affiche pas les clouds des autres applis.

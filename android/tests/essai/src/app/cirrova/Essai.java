@@ -1,6 +1,7 @@
 package app.cirrova;
 
 import android.app.Activity;
+import android.accessibilityservice.AccessibilityService;
 import android.app.Instrumentation;
 import android.content.Context;
 import android.content.Intent;
@@ -8,6 +9,7 @@ import android.content.pm.ShortcutManager;
 import android.net.Uri;
 import android.os.Bundle;
 import android.provider.DocumentsContract;
+import android.view.accessibility.AccessibilityNodeInfo;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
@@ -44,6 +46,8 @@ public final class Essai extends Instrumentation {
                 case "lire": lire(); break;
                 case "unitaires": unitaires(); break;
                 case "ecrans": ecrans(); break;
+                case "nom": dire("NOM " + l().nom); break;
+                case "gestes": gestes(); fin(); break;
                 case "maj": maj(); break;
                 default: throw new IllegalArgumentException(args.getString("cas"));
             }
@@ -151,6 +155,13 @@ public final class Essai extends Instrumentation {
         MiseAJour.Annonce a = MiseAJour.derniere(json);
         verifier(a != null && a.version.equals("0.10.0") && a.taille == 5 && a.sha256.equals("ab"), "GitHub : dernière version Android, sans celles de Windows");
         verifier(MiseAJour.derniere("[]") == null, "GitHub : aucune version");
+        List<String> trois = Arrays.asList("a", "b", "c");
+        Operations.Bilan refus = Operations.lot(trois, (i, n, ch) -> true, ch -> { if (ch.equals("b")) throw new IOException("non"); });
+        verifier(refus.faits == 2 && refus.refus.keySet().equals(Collections.singleton("b")) && !refus.arrete, "lot : un refus n'arrête pas les autres");
+        Operations.Bilan coupe = Operations.lot(trois, (i, n, ch) -> true, ch -> { throw new java.net.UnknownHostException(); });
+        verifier(coupe.faits == 0 && coupe.refus.size() == 1 && coupe.arrete, "lot : réseau coupé, arrêt au premier");
+        Operations.Bilan annule = Operations.lot(trois, (i, n, ch) -> i < 1, ch -> { });
+        verifier(annule.faits == 1 && annule.refus.isEmpty() && annule.arrete, "lot : annulé en route");
         Destinations.utiliser(c, l(), "docs/Projet/");
         Destinations.utiliser(c, l(), "docs/");
         Destinations.utiliser(c, l(), "docs/Projet/");
@@ -173,6 +184,54 @@ public final class Essai extends Instrumentation {
                 .putExtra("lecteur", l().id).putExtra("chemin", "docs/PC/note.txt"));
         Thread.sleep(1500);
         runOnMainSync(v::finish);
+    }
+
+    /**
+     * Se sert de l'écran principal comme un utilisateur. gestes = « long a.txt|touche b.txt|voir 2 sélectionnés|retour|… » :
+     * touche et long visent un texte exact, voir et absent un début de texte.
+     */
+    private void gestes() throws Exception {
+        Activity a = startActivitySync(new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        for (String g : liste("gestes")) {
+            String[] x = g.split(" ", 2);
+            boolean ok = false;
+            for (int i = 0; i < 60 && !ok; i++) {
+                Thread.sleep(500);
+                if (x[0].equals("retour")) { ok = getUiAutomation().performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK); continue; }
+                AccessibilityNodeInfo n = chercher(getUiAutomation().getRootInActiveWindow(), x[0], x[1]);
+                if (x[0].equals("voir")) ok = n != null;
+                else if (x[0].equals("absent")) ok = n == null;
+                else ok = n != null && n.isEnabled()
+                        && n.performAction(x[0].equals("long") ? AccessibilityNodeInfo.ACTION_LONG_CLICK : AccessibilityNodeInfo.ACTION_CLICK);
+            }
+            verifier(ok, "geste : " + g);
+            if (!ok) { textes(getUiAutomation().getRootInActiveWindow()); break; }
+        }
+        runOnMainSync(a::finish);
+    }
+
+    /** voir, absent : l'élément dont le texte commence ainsi. touche, long : ce qui réagit au toucher et porte ce texte exact. */
+    private static AccessibilityNodeInfo chercher(AccessibilityNodeInfo n, String geste, String texte) {
+        if (n == null) return null;
+        boolean touche = geste.equals("touche"), appuiLong = geste.equals("long");
+        for (CharSequence t : new CharSequence[]{n.getText(), n.getContentDescription()}) {
+            if (t == null || !(touche || appuiLong ? t.toString().equalsIgnoreCase(texte) : t.toString().startsWith(texte))) continue;
+            AccessibilityNodeInfo x = n;
+            while (x != null && (touche && !x.isClickable() || appuiLong && !x.isLongClickable())) x = x.getParent();
+            if (x != null) return x;
+        }
+        for (int i = 0; i < n.getChildCount(); i++) {
+            AccessibilityNodeInfo r = chercher(n.getChild(i), geste, texte);
+            if (r != null) return r;
+        }
+        return null;
+    }
+
+    /** Ce qui est affiché, pour comprendre un échec. */
+    private void textes(AccessibilityNodeInfo n) {
+        if (n == null) return;
+        if (n.getText() != null) dire("        à l'écran : " + n.getText());
+        for (int i = 0; i < n.getChildCount(); i++) textes(n.getChild(i));
     }
 
     private void maj() throws Exception {
