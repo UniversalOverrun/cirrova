@@ -318,7 +318,9 @@ public final class Essai extends Instrumentation {
                 Thread.sleep(500);
                 if (x[0].equals("retour")) { ok = getUiAutomation().performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK); continue; }
                 AccessibilityNodeInfo n = chercher(getUiAutomation().getRootInActiveWindow(), x[0], x[1]);
-                if (x[0].equals("voir")) ok = n != null;
+                if (x[0].equals("defile")) {   // fait défiler la liste jusqu'à ce texte
+                    if (!(ok = n != null)) defiler(getUiAutomation().getRootInActiveWindow());
+                } else if (x[0].equals("voir")) ok = n != null;
                 else if (x[0].equals("absent")) ok = n == null;
                 else ok = n != null && n.isEnabled()
                         && n.performAction(x[0].equals("long") ? AccessibilityNodeInfo.ACTION_LONG_CLICK : AccessibilityNodeInfo.ACTION_CLICK);
@@ -329,7 +331,14 @@ public final class Essai extends Instrumentation {
         runOnMainSync(a::finish);
     }
 
-    /** voir, absent : l'élément dont le texte commence ainsi. touche, long : ce qui réagit au toucher et porte ce texte exact. */
+    private static boolean defiler(AccessibilityNodeInfo n) {
+        if (n == null) return false;
+        if (n.isScrollable() && n.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) return true;
+        for (int i = 0; i < n.getChildCount(); i++) if (defiler(n.getChild(i))) return true;
+        return false;
+    }
+
+    /** voir, absent, defile : l'élément dont le texte commence ainsi. touche, long : ce qui réagit au toucher et porte ce texte exact. */
     private static AccessibilityNodeInfo chercher(AccessibilityNodeInfo n, String geste, String texte) {
         if (n == null) return null;
         boolean touche = geste.equals("touche"), appuiLong = geste.equals("long");

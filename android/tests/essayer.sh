@@ -103,6 +103,18 @@ gestes "${lot%Lot}PC|long libre.txt|touche note.txt|touche Supprimer|voir Suppri
 fichier docs/PC/libre.txt ABSENT; fichier docs/PC/note.txt cloud
 a=$(pc lire docs); contient "$a" "HISTORIQUE TELEPHONE Supprimé Lot/b.txt"; contient "$a" "HISTORIQUE TELEPHONE Ajouté Cible/b.txt"
 
+echo "== Ouvrir avec : la liste, le choix retenu, l'oubli"
+cloud docs/Cible/lu.txt bonjour
+cible="${lot%Lot}Cible"; avec="$cible|touche Actions pour lu.txt|touche Ouvrir avec…"
+gestes "$avec|voir Visionneuse A|voir Visionneuse B|absent Visionneuse C|touche Visionneuse B|voir VisionneuseB : bonjour"
+gestes "$cible|touche lu.txt|voir Visionneuse A|touche Toujours utiliser cette appli pour les fichiers .txt|touche Visionneuse B|voir VisionneuseB : bonjour"
+gestes "$cible|touche lu.txt|voir VisionneuseB : bonjour"
+gestes "$avec|voir Utilisée pour les fichiers .txt|touche Visionneuse A|voir Visionneuse : bonjour"
+gestes "$cible|touche lu.txt|voir VisionneuseB : bonjour"
+gestes "$avec|touche Toutes les applis|defile Visionneuse C|touche Toujours utiliser cette appli pour les fichiers .txt|touche Visionneuse C|voir VisionneuseC : bonjour"
+gestes "$cible|touche lu.txt|voir VisionneuseC : bonjour"
+gestes "$avec|touche Oublier le choix|touche lu.txt|voir Visionneuse A|voir Visionneuse B"
+
 echo "== Le cloud a changé entre-temps : rien n'est écrasé"
 contient "$(tel ouvrir fichiers docs/note.txt)" "LU original"
 cloud docs/note.txt 'version du PC'

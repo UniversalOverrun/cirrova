@@ -1,5 +1,11 @@
 # Nouveautés de Cirrova pour Android
 
+## 0.5.2
+
+- « Ouvrir avec… » montre toujours la liste des applis, au lieu d'ouvrir la même sans rien demander. « Toutes les applis » ajoute celles qui n'annoncent pas ce type de fichier.
+- Le choix peut être retenu : coche « Toujours utiliser cette appli pour les fichiers .pdf » (ou une autre extension) avant de choisir l'appli. Pour changer, reviens dans « Ouvrir avec… » : prends une autre appli, ou « Oublier le choix ».
+- Toucher un fichier ouvre l'appli retenue. Sans choix retenu, Cirrova demande dès que plusieurs applis sont possibles, y compris pour une ancienne version.
+
 ## 0.5.1
 
 - Le téléphone se signale aux autres appareils, avec sa version, dès l'ouverture de l'appli et après une mise à jour, sans attendre. Il recommence toutes les 5 minutes tant que tu t'en sers, au lieu de 30.
