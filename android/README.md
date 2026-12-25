@@ -14,7 +14,8 @@ Ouvre sur un téléphone Android (10 et plus) les mêmes clouds que Cirrova pour
 ## Utiliser
 
 - **Envoyer** : bouton « + », ou « Partager » depuis une autre appli > Cirrova. Les derniers dossiers utilisés sont proposés en premier.
-- **Ouvrir** : touche un fichier. S'il est modifié par une autre appli, il repart tout seul vers le cloud.
+- **Ouvrir** : touche un fichier. Si plusieurs applis sont possibles, Cirrova demande laquelle ; coche « Toujours utiliser cette appli » pour
+  retenir ton choix pour cette extension. « Ouvrir avec… » permet d'en changer. S'il est modifié par une autre appli, il repart tout seul vers le cloud.
 - **Copier, déplacer ou supprimer plusieurs éléments** : appui long sur le premier, touche les autres, puis choisis l'action en bas.
 - **Ouvrir avec, partager, enregistrer sur le téléphone, renommer, anciennes versions** : bouton « ⋮ » à droite de la ligne.
 - **Corbeille, historique, état de la synchro, options** : menu ⋮.

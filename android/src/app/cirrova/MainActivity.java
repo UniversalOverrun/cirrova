@@ -418,13 +418,7 @@ public final class MainActivity extends Activity {
 
     private void lancer(Index.Element e, boolean avec, boolean lectureSeule) {
         Uri u = DocumentsContract.buildDocumentUri(Fournisseur.AUTORITE, docUri(e));
-        Intent i = new Intent(Intent.ACTION_VIEW).setDataAndType(u, Chemins.mime(e.nom))
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | (lectureSeule ? 0 : Intent.FLAG_GRANT_WRITE_URI_PERMISSION));
-        try { startActivity(avec ? Intent.createChooser(i, "Ouvrir avec") : i); }
-        catch (ActivityNotFoundException ex) {
-            if (!avec) { lancer(e, true, lectureSeule); return; }
-            Ui.toast(this, "Aucune appli installée ne sait ouvrir ce type de fichier.");
-        }
+        OuvrirAvec.ouvrir(this, u, e.nom, Intent.FLAG_GRANT_READ_URI_PERMISSION | (lectureSeule ? 0 : Intent.FLAG_GRANT_WRITE_URI_PERMISSION), avec);
     }
 
     private void partager(Index.Element e) {

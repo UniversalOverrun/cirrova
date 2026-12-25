@@ -2,7 +2,6 @@ package app.cirrova;
 
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
@@ -86,8 +85,7 @@ public final class VersionsActivity extends Activity {
             return f;
         }, f -> {
             a.fermer();
-            Intent i = new Intent(Intent.ACTION_VIEW).setDataAndType(Partage.uri(f), Chemins.mime(chemin)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            try { startActivity(i); } catch (ActivityNotFoundException e) { Ui.toast(this, "Aucune appli pour ouvrir ce type de fichier."); }
+            OuvrirAvec.ouvrir(this, Partage.uri(f), Chemins.nom(chemin), Intent.FLAG_GRANT_READ_URI_PERMISSION, false);
         }, e -> { a.fermer(); if (!a.annule) Ui.erreur(this, e); });
     }
 
